@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Tern: native Noqeri web primitives inspired by Axum.
+module noqeri.tern
+
+extern function httpServerListen(address: string, port: u32): isize
+extern function httpServerAccept(server: usize): isize
+extern function httpServerRespondTyped(client: usize, status: int, contentType: string, body: string): isize
+extern function httpServerRequestMethod(client: usize): string
+extern function httpServerRequestPath(client: usize): string
+extern function httpServerRequestBody(client: usize): string
+extern function httpServerRequestHeader(client: usize, name: string): string
+extern function httpServerClose(handle: usize): void
+
+record Request {
+    method: string
+    path: string
+    body: string
+    contentType: string
+    authorization: string
+    userAgent: string
+}
+
+record Response {
+    status: int
+    contentType: string
+    body: string
+    cacheControl: string
+    location: string
+}
+
+record Route {
+    method: string
+    path: string
+    name: string
+    status: int
+    kind: int
+}
+
+record Router {
+    routes: *Route
+    length: usize
+    capacity: usize
+}
+
+record ServerConfig {
+    address: string
+    port: u32
+    backlog: int
+    maxBodyBytes: usize
+}
+
+record Server {
+    handle: usize
+    config: ServerConfig
+    open: bool
+}
+
+record Seo {
+    title: string
+    description: string
+    canonical: string
+    robots: string
+    jsonLd: string
+}
+
+record Motion {
+    name: string
+    target: string
+    trigger: string
+    durationMs: int
+    delayMs: int
+    staggerMs: int
+    reducedMotion: bool
+}
+
+record LayerPolicy {
+    requestId: bool
+    securityHeaders: bool
+    compression: bool
+    timeoutMs: u32
+    maxBodyBytes: usize
+}
+
+export function request_init(out: *Request): bool {
+    if out == null { return false }
+    out.method = ""
+    out.path = "/"
+    out.body = ""
+    out.contentType = ""
+    out.authorization = ""
+    out.userAgent = ""
+    return true
+}
+
+export function request_from_client(client: usize, out: *Request): bool {
+    if out == null { return false }
+    request_init(out)
+    out.method = httpServerRequestMethod(client)
+    out.path = httpServerRequestPath(client)
+    out.body = httpServerRequestBody(client)
+    out.contentType = httpServerRequestHeader(client, "content-type")
+    out.authorization = httpServerRequestHeader(client, "authorization")
+    out.userAgent = httpServerRequestHeader(client, "user-agent")
+    return textLength(out.method) > 0 as usize && textLength(out.path) > 0 as usize
+}
+
+export function response_init(out: *Response): bool {
+    if out == null { return false }
+    out.status = 200
+    out.contentType = "text/html; charset=utf-8"
+    out.body = ""
+    out.cacheControl = "no-cache"
+    out.location = ""
+    return true
+}
+
+export function response_html(out: *Response, status: int, body: string): bool {
+    if out == null || status < 100 || status > 599 { return false }
+    response_init(out)
+    out.status = status
+    out.contentType = "text/html; charset=utf-8"
+    out.body = body
+    return true
+}
+
+export function response_json(out: *Response, status: int, body: string): bool {
+    if out == null || status < 100 || status > 599 { return false }
+    response_init(out)
+    out.status = status
+    out.contentType = "application/json"
+    out.body = body
+    return true
+}
+
+export function response_text(out: *Response, status: int, body: string): bool {
+    if out == null || status < 100 || status > 599 { return false }
+    response_init(out)
+    out.status = status
+    out.contentType = "text/plain; charset=utf-8"
+    out.body = body
+    return true
+}
+
+export function response_redirect(out: *Response, location: string, permanent: bool): bool {
+    if out == null || textLength(location) == 0 as usize { return false }
+    response_init(out)
+    out.status = 301
+    if !permanent { out.status = 303 }
+    out.location = location
+    out.contentType = "text/plain; charset=utf-8"
+    out.body = "redirect"
+    return true
+}
+
+export function response_set_cache(out: *Response, value: string): bool {
+    if out == null || textLength(value) == 0 as usize { return false }
+    out.cacheControl = value
+    return true
+}
+
+export function response_write(client: usize, response: *Response): isize {
+    if response == null || response.status < 100 || response.status > 599 { return -2 as isize }
+    return httpServerRespondTyped(client, response.status, response.contentType, response.body)
+}
+
+export function route_method_get(): string { return "GET" }
+export function route_method_post(): string { return "POST" }
+export function route_method_put(): string { return "PUT" }
+export function route_method_patch(): string { return "PATCH" }
+export function route_method_delete(): string { return "DELETE" }
+export function route_method_options(): string { return "OPTIONS" }
+
+export function route_pattern_valid(path: string): bool {
+    let size: usize = textLength(path)
+    return size > 0 as usize && size <= 2048 as usize
+}
+
+export function router_init(out: *Router, storage: *Route, capacity: usize): bool {
+    if out == null || capacity == 0 as usize || storage == null { return false }
+    out.routes = storage
+    out.length = 0 as usize
+    out.capacity = capacity
+    return true
+}
+
+export function router_add(out: *Router, method: string, path: string, name: string, kind: int): bool {
+    if out == null || out.routes == null || out.length >= out.capacity { return false }
+    if textLength(method) == 0 as usize || !route_pattern_valid(path) { return false }
+    let i: usize = 0 as usize
+    while i < out.length {
+        if out.routes[i].method == method && out.routes[i].path == path { return false }
+        i = i + 1 as usize
+    }
+    out.routes[out.length].method = method
+    out.routes[out.length].path = path
+    out.routes[out.length].name = name
+    out.routes[out.length].status = 200
+    out.routes[out.length].kind = kind
+    out.length = out.length + 1 as usize
+    return true
+}
+
+export function router_find(router: *Router, method: string, path: string): isize {
+    if router == null || router.routes == null { return -1 as isize }
+    let i: usize = 0 as usize
+    while i < router.length {
+        if router.routes[i].method == method && router.routes[i].path == path { return i as isize }
+        i = i + 1 as usize
+    }
+    return -1 as isize
+}
+
+export function router_route(router: *Router, index: isize): *Route {
+    if router == null || router.routes == null || index < 0 as isize || index as usize >= router.length { return null }
+    return &router.routes[index as usize]
+}
+
+export function router_len(router: *Router): usize {
+    if router == null { return 0 as usize }
+    return router.length
+}
+
+export function server_config_default(out: *ServerConfig): bool {
+    if out == null { return false }
+    out.address = "127.0.0.1"
+    out.port = 8080 as u32
+    out.backlog = 128
+    out.maxBodyBytes = 1048576 as usize
+    return true
+}
+
+export function server_listen(out: *Server, config: *ServerConfig): isize {
+    if out == null || config == null || config.port == 0 as u32 || config.port > 65535 as u32 { return -2 as isize }
+    let handle: isize = httpServerListen(config.address, config.port)
+    if handle < 0 as isize { return handle }
+    out.handle = handle as usize
+    out.config = *config
+    out.open = true
+    return handle
+}
+
+export function server_accept(server: *Server): isize {
+    if server == null || !server.open { return -2 as isize }
+    return httpServerAccept(server.handle)
+}
+
+export function server_close(server: *Server): void {
+    if server == null || !server.open { return }
+    httpServerClose(server.handle)
+    server.open = false
+}
+
+export function layer_policy_default(out: *LayerPolicy): bool {
+    if out == null { return false }
+    out.requestId = true
+    out.securityHeaders = true
+    out.compression = false
+    out.timeoutMs = 30000 as u32
+    out.maxBodyBytes = 1048576 as usize
+    return true
+}
+
+export function layer_policy_valid(policy: *LayerPolicy): bool {
+    return policy != null && policy.timeoutMs > 0 as u32 && policy.timeoutMs <= 300000 as u32 && policy.maxBodyBytes > 0 as usize && policy.maxBodyBytes <= 67108864 as usize
+}
+
+export function layer_policy_is_safe(policy: *LayerPolicy): bool {
+    return layer_policy_valid(policy) && policy.securityHeaders && policy.requestId
+}
+
+export function seo_init(out: *Seo, title: string, description: string, canonical: string): bool {
+    if out == null || textLength(title) == 0 as usize || textLength(description) == 0 as usize { return false }
+    out.title = title
+    out.description = description
+    out.canonical = canonical
+    out.robots = "index,follow"
+    out.jsonLd = ""
+    return true
+}
+
+export function seo_set_robots(out: *Seo, robots: string): bool {
+    if out == null || textLength(robots) == 0 as usize { return false }
+    out.robots = robots
+    return true
+}
+
+export function seo_set_json_ld(out: *Seo, jsonLd: string): bool {
+    if out == null || textLength(jsonLd) == 0 as usize { return false }
+    out.jsonLd = jsonLd
+    return true
+}
+
+export function seo_head(meta: *Seo): string {
+    if meta == null { return "" }
+    let result: string = "<title>" + meta.title + "</title><meta name=\"description\" content=\"" + meta.description + "\"><meta name=\"robots\" content=\"" + meta.robots + "\">"
+    if textLength(meta.canonical) > 0 as usize { result = result + "<link rel=\"canonical\" href=\"" + meta.canonical + "\">" }
+    if textLength(meta.jsonLd) > 0 as usize { result = result + "<script type=\"application/ld+json\">" + meta.jsonLd + "</script>" }
+    return result
+}
+
+export function seo_article_json_ld(headline: string, description: string, url: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"headline\":\"" + headline + "\",\"description\":\"" + description + "\",\"url\":\"" + url + "\"}"
+}
+
+export function motion_init(out: *Motion, name: string, target: string, trigger: string): bool {
+    if out == null || textLength(name) == 0 as usize || textLength(target) == 0 as usize { return false }
+    out.name = name
+    out.target = target
+    out.trigger = trigger
+    out.durationMs = 420
+    out.delayMs = 0
+    out.staggerMs = 0
+    out.reducedMotion = true
+    return true
+}
+
+export function motion_set_timing(out: *Motion, durationMs: int, delayMs: int, staggerMs: int): bool {
+    if out == null || durationMs < 0 || durationMs > 30000 || delayMs < 0 || delayMs > 30000 || staggerMs < 0 || staggerMs > 10000 { return false }
+    out.durationMs = durationMs
+    out.delayMs = delayMs
+    out.staggerMs = staggerMs
+    return true
+}
+
+export function motion_css(): string {
+    return "html{scroll-behavior:smooth} .tern-reveal{animation:tern-reveal 420ms cubic-bezier(.23,1,.32,1) both} .tern-stagger>*{animation:tern-reveal 420ms cubic-bezier(.23,1,.32,1) both;animation-delay:calc(var(--tern-stagger,0ms) * var(--tern-index,0))} @keyframes tern-reveal{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}} @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.tern-reveal,.tern-stagger>*{animation:none!important}}"
+}
