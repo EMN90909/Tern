@@ -12,7 +12,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch Noqeri SDK
         run: |
-          curl -fsSL https://github.com/EMN90909/Noqeri/releases/latest/download/noqeri-sdk-linux-x86_64.tar.gz -o /tmp/noqeri-sdk.tar.gz
+          # The Noqeri release is a preview-tagged SDK release, so the
+          # unversioned /releases/latest asset alias does not exist.
+          NOQERI_VERSION="v0.1.5.2-platform-preview.67"
+          NOQERI_ASSET="noqeri-sdk-v0.1.5.2-linux-x86_64.tar.gz"
+          curl -fsSL "https://github.com/EMN90909/Noqeri/releases/download/${NOQERI_VERSION}/${NOQERI_ASSET}" -o /tmp/noqeri-sdk.tar.gz
           mkdir -p /tmp/noqeri-sdk
           tar -xzf /tmp/noqeri-sdk.tar.gz -C /tmp/noqeri-sdk
       - name: Check source and smoke fixture
