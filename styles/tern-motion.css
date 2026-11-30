@@ -1,0 +1,17 @@
+/* Tern native motion: CSS only, no GSAP/Lenis runtime or JavaScript. */
+html { scroll-behavior: smooth; }
+.tern-reveal {
+  animation: tern-reveal 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.tern-stagger > * {
+  animation: tern-reveal 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: calc(var(--tern-stagger, 0ms) * var(--tern-index, 0));
+}
+@keyframes tern-reveal {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .tern-reveal, .tern-stagger > * { animation: none !important; }
+}
