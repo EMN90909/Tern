@@ -1,0 +1,7 @@
+name = tern
+version = "0.1.0"
+edition = "2026"
+entry = "examples/hello.noqeri"
+profile = library
+target = portable
+registry = "https://github.com/EMN90909/noqeri-registry"
