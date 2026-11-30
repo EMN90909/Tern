@@ -1,6 +1,9 @@
+// Made by Noethric Labs
+// Creator: Nasong'o Emmanuel
+// License: MIT OR Apache-2.0
 package {
     name: "noqeri/tern"
-    version: "0.1.0"
+    version: "0.0.2"
     edition: "2026"
     entry: "src/tern.noqeri"
     profile: "library"

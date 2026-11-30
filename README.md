@@ -1,3 +1,4 @@
+<!-- Made by Noethric Labs | Creator: Nasong'o Emmanuel | License: MIT OR Apache-2.0 -->
 # Tern for Noqeri
 
 Tern is Noqeri's native web application layer, inspired by Axum's explicit
@@ -15,6 +16,10 @@ JavaScript required for the server-rendered path.
 - native HTTP listen/accept/respond bridges;
 - HTML, JSON, text and redirect responses;
 - security-first middleware policy validation;
+- API endpoint contracts for JSON/text bodies, authentication requirements and
+  bounded request sizes;
+- browser-compatible WebSocket upgrade/session primitives with bounded frames,
+  message limits, protocol selection and close-code validation;
 - SEO, AEO and GEO metadata helpers, including Article JSON-LD;
 - a CSS-only motion profile with strong ease-out, stagger support,
   `scroll-behavior: smooth` and `prefers-reduced-motion` handling.
@@ -52,10 +57,12 @@ while server.open {
 server_close(&server)
 ```
 
-The current native HTTP ABI is intentionally small. Handler function values,
-async executors, HTTP/2 and middleware callback composition need compiler/runtime
-support beyond the existing bootstrap ABI; Tern keeps those future surfaces
-explicit rather than shipping a non-working imitation.
+The framework surface is production-oriented, but the current Noqeri single
+binary ABI still needs native implementations for `websocketUpgrade`, async
+handler values, HTTP/2, multipart extraction and callback-composed middleware.
+Those symbols are explicit in Tern so the ABI can evolve without a JavaScript
+or Node.js fallback; the package does not claim those runtime capabilities are
+already linked by the current SDK binary.
 
 ## Native websites
 
@@ -66,6 +73,13 @@ content when motion is disabled.
 
 ## Package format
 
-The package is a canonical `.ndl` Nodule described by `package.noqeri` and
-`nodules.toml`. `noqeri pkg pack .` should produce the distributable archive;
-`noqeri pkg publish` sends it to the Nodules registry.
+The package is a canonical `.ndl` Nodule described by `package.noqeri`,
+`project.nqon` and `nodules.toml`. Dependencies are declared in `project.nqon`
+and consumed in source with `import package "namespace/name"`; exact versions
+are resolved by the lockfile. `noqeri pkg pack .` produces the distributable
+archive and `noqeri pkg publish` sends it to the Nodules registry.
+
+## License and attribution
+
+Tern is dual-licensed under MIT and Apache License 2.0. Made by Noethric Labs;
+creator: Nasong'o Emmanuel.

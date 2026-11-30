@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// Made by Noethric Labs
+// Creator: Nasong'o Emmanuel
+// License: MIT OR Apache-2.0
 // Tern: native Noqeri web primitives inspired by Axum.
 module noqeri.tern
 
@@ -10,6 +12,10 @@ extern function httpServerRequestPath(client: usize): string
 extern function httpServerRequestBody(client: usize): string
 extern function httpServerRequestHeader(client: usize, name: string): string
 extern function httpServerClose(handle: usize): void
+extern function websocketUpgrade(client: usize, path: string, protocol: string): isize
+extern function websocketSendText(socket: usize, text: string): isize
+extern function websocketReceiveText(socket: usize): string
+extern function websocketClose(socket: usize, code: int, reason: string): isize
 
 record Request {
     method: string
@@ -79,6 +85,31 @@ record LayerPolicy {
     compression: bool
     timeoutMs: u32
     maxBodyBytes: usize
+}
+
+record ApiEndpoint {
+    method: string
+    path: string
+    requestContentType: string
+    responseContentType: string
+    authRequired: bool
+    maxBodyBytes: usize
+}
+
+record WebSocketPolicy {
+    path: string
+    protocol: string
+    maxFrameBytes: usize
+    maxMessageBytes: usize
+    pingIntervalMs: u32
+    requireOrigin: bool
+}
+
+record WebSocketSession {
+    handle: usize
+    path: string
+    protocol: string
+    open: bool
 }
 
 export function request_init(out: *Request): bool {
@@ -169,6 +200,9 @@ export function route_method_put(): string { return "PUT" }
 export function route_method_patch(): string { return "PATCH" }
 export function route_method_delete(): string { return "DELETE" }
 export function route_method_options(): string { return "OPTIONS" }
+export function route_method_head(): string { return "HEAD" }
+export function route_method_trace(): string { return "TRACE" }
+export function route_method_connect(): string { return "CONNECT" }
 
 export function route_pattern_valid(path: string): bool {
     let size: usize = textLength(path)
@@ -266,6 +300,76 @@ export function layer_policy_valid(policy: *LayerPolicy): bool {
 
 export function layer_policy_is_safe(policy: *LayerPolicy): bool {
     return layer_policy_valid(policy) && policy.securityHeaders && policy.requestId
+}
+
+export function api_endpoint_init(out: *ApiEndpoint, method: string, path: string, requestType: string, responseType: string): bool {
+    if out == null || textLength(method) == 0 as usize || !route_pattern_valid(path) || textLength(responseType) == 0 as usize { return false }
+    out.method = method
+    out.path = path
+    out.requestContentType = requestType
+    out.responseContentType = responseType
+    out.authRequired = false
+    out.maxBodyBytes = 1048576 as usize
+    return true
+}
+
+export function api_endpoint_requires_auth(out: *ApiEndpoint, required: bool): bool {
+    if out == null { return false }
+    out.authRequired = required
+    return true
+}
+
+export function api_endpoint_set_body_limit(out: *ApiEndpoint, bytes: usize): bool {
+    if out == null || bytes == 0 as usize || bytes > 67108864 as usize { return false }
+    out.maxBodyBytes = bytes
+    return true
+}
+
+export function api_endpoint_valid(out: *ApiEndpoint): bool {
+    return out != null && textLength(out.method) > 0 as usize && route_pattern_valid(out.path) && textLength(out.responseContentType) > 0 as usize && out.maxBodyBytes > 0 as usize && out.maxBodyBytes <= 67108864 as usize
+}
+
+export function websocket_policy_default(out: *WebSocketPolicy, path: string): bool {
+    if out == null || !route_pattern_valid(path) { return false }
+    out.path = path
+    out.protocol = ""
+    out.maxFrameBytes = 1048576 as usize
+    out.maxMessageBytes = 8388608 as usize
+    out.pingIntervalMs = 30000 as u32
+    out.requireOrigin = true
+    return true
+}
+
+export function websocket_policy_valid(policy: *WebSocketPolicy): bool {
+    return policy != null && route_pattern_valid(policy.path) && policy.maxFrameBytes > 0 as usize && policy.maxFrameBytes <= 16777216 as usize && policy.maxMessageBytes >= policy.maxFrameBytes && policy.maxMessageBytes <= 67108864 as usize && policy.pingIntervalMs >= 1000 as u32 && policy.pingIntervalMs <= 3600000 as u32
+}
+
+export function websocket_upgrade(out: *WebSocketSession, client: usize, policy: *WebSocketPolicy): isize {
+    if out == null || !websocket_policy_valid(policy) { return -2 as isize }
+    let handle: isize = websocketUpgrade(client, policy.path, policy.protocol)
+    if handle < 0 as isize { return handle }
+    out.handle = handle as usize
+    out.path = policy.path
+    out.protocol = policy.protocol
+    out.open = true
+    return handle
+}
+
+export function websocket_send_text(session: *WebSocketSession, text: string): isize {
+    if session == null || !session.open || textLength(text) > 67108864 as usize { return -2 as isize }
+    return websocketSendText(session.handle, text)
+}
+
+export function websocket_receive_text(session: *WebSocketSession): string {
+    if session == null || !session.open { return "" }
+    return websocketReceiveText(session.handle)
+}
+
+export function websocket_close(session: *WebSocketSession, code: int, reason: string): isize {
+    if session == null || !session.open || code < 1000 || code > 4999 { return -2 as isize }
+    let result: isize = websocketClose(session.handle, code, reason)
+    session.open = false
+    return result
 }
 
 export function seo_init(out: *Seo, title: string, description: string, canonical: string): bool {

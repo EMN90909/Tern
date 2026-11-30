@@ -1,7 +1,16 @@
+// Made by Noethric Labs
+// Creator: Nasong'o Emmanuel
+// License: MIT OR Apache-2.0
 name = tern
-version = "0.1.0"
+version = "0.0.2"
 edition = "2026"
 entry = "examples/hello.noqeri"
 profile = library
 target = portable
 registry = "https://github.com/EMN90909/noqeri-registry"
+
+packages {
+    http = "noqeri/http@1.0.0"
+    json = "noqeri/json@1.0.0"
+    web = "noqeri/web@1.0.0"
+}

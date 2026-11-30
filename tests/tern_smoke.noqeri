@@ -1,3 +1,6 @@
+// Made by Noethric Labs
+// Creator: Nasong'o Emmanuel
+// License: MIT OR Apache-2.0
 import "../src/tern.noqeri"
 
 function main(): int {
@@ -21,5 +24,13 @@ function main(): int {
     if !motion_init(&motion, "hero", ".hero", "mount") { return 9 }
     if !motion_set_timing(&motion, 420, 0, 60) { return 10 }
     if textLength(motion_css()) == 0 as usize { return 11 }
+
+    let api: ApiEndpoint
+    if !api_endpoint_init(&api, "POST", "/api/contact", "application/json", "application/json") { return 12 }
+    if !api_endpoint_requires_auth(&api, true) || !api_endpoint_set_body_limit(&api, 65536 as usize) || !api_endpoint_valid(&api) { return 13 }
+
+    let wsPolicy: WebSocketPolicy
+    if !websocket_policy_default(&wsPolicy, "/ws") || !websocket_policy_valid(&wsPolicy) { return 14 }
+    if wsPolicy.maxFrameBytes > wsPolicy.maxMessageBytes { return 15 }
     return 0
 }
