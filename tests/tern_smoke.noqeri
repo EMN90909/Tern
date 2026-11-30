@@ -1,0 +1,25 @@
+import "../src/tern.noqeri"
+
+function main(): int {
+    let routes: [Route; 2]
+    let router: Router
+    if !router_init(&router, &routes[0], 2 as usize) { return 1 }
+    if !router_add(&router, "GET", "/", "home", 1) { return 2 }
+    if router_add(&router, "GET", "/", "duplicate", 1) { return 3 }
+    if router_find(&router, "GET", "/") != 0 as isize { return 4 }
+    if router_find(&router, "POST", "/") != -1 as isize { return 5 }
+
+    let policy: LayerPolicy
+    if !layer_policy_default(&policy) || !layer_policy_is_safe(&policy) { return 6 }
+
+    let seo: Seo
+    if !seo_init(&seo, "Tern", "Native web for Noqeri", "https://example.test/") { return 7 }
+    seo_set_json_ld(&seo, seo_article_json_ld("Tern", "Native web", "https://example.test/"))
+    if textLength(seo_head(&seo)) == 0 as usize { return 8 }
+
+    let motion: Motion
+    if !motion_init(&motion, "hero", ".hero", "mount") { return 9 }
+    if !motion_set_timing(&motion, 420, 0, 60) { return 10 }
+    if textLength(motion_css()) == 0 as usize { return 11 }
+    return 0
+}
