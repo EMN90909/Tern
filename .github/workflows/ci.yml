@@ -1,0 +1,23 @@
+name: Tern native CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Noqeri SDK
+        run: |
+          curl -fsSL https://github.com/EMN90909/Noqeri/releases/latest/download/noqeri-sdk-linux-x86_64.tar.gz -o /tmp/noqeri-sdk.tar.gz
+          mkdir -p /tmp/noqeri-sdk
+          tar -xzf /tmp/noqeri-sdk.tar.gz -C /tmp/noqeri-sdk
+      - name: Check source and smoke fixture
+        run: |
+          SDK=$(find /tmp/noqeri-sdk -type f -name noqeri -perm -111 | head -1)
+          test -n "$SDK"
+          "$SDK" check src/tern.noqeri
+          "$SDK" check tests/tern_smoke.noqeri
