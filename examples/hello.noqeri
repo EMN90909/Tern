@@ -1,0 +1,30 @@
+import "../src/tern.noqeri"
+
+let routes: [Route; 4]
+let router: Router
+router_init(&router, &routes[0], 4 as usize)
+router_add(&router, "GET", "/", "home", 1)
+router_add(&router, "GET", "/health", "health", 2)
+
+let config: ServerConfig
+server_config_default(&config)
+let server: Server
+server_listen(&server, &config)
+
+while server.open {
+    let client: isize = server_accept(&server)
+    if client < 0 as isize { break }
+    let request: Request
+    let response: Response
+    request_from_client(client as usize, &request)
+    let route: isize = router_find(&router, request.method, request.path)
+    if route < 0 as isize {
+        response_html(&response, 404, "<h1>Not found</h1>")
+    } else if request.path == "/health" {
+        response_json(&response, 200, "{\"status\":\"ok\"}")
+    } else {
+        response_html(&response, 200, "<h1>Hello from Tern</h1><p>Native Noqeri HTTP.</p>")
+    }
+    response_write(client as usize, &response)
+}
+server_close(&server)
