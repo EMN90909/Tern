@@ -1,0 +1,9 @@
+package {
+    name: "noqeri/tern"
+    version: "0.1.0"
+    edition: "2026"
+    entry: "src/tern.noqeri"
+    profile: "library"
+    target: "portable"
+    license: "MIT OR Apache-2.0"
+}
