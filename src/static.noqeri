@@ -4,7 +4,7 @@
 module noqeri.tern.static
 
 extern function httpServerListen(address: string, port: u32): isize
-extern function httpServerAccept(server: usize): isize
+extern function httpServerAcceptStatic(server: usize): isize
 extern function httpServerClose(handle: usize): void
 extern function httpServerRespondTyped(client: usize, status: int, contentType: string, body: string): isize
 extern function httpServerRespondBase64(client: usize, status: int, contentType: string, encoded: string): isize
@@ -16,7 +16,7 @@ export function static_listen(address: string, port: u32): isize {
     return httpServerListen(address, port)
 }
 export function static_accept(server: usize): isize {
-    return httpServerAccept(server)
+    return httpServerAcceptStatic(server)
 }
 export function static_read_allowed(client: usize): bool {
     return httpServerReadMethod(client)
