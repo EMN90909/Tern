@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Tern static serving ABI: scalar-only, no runtime package or file reads.
+// Requires the portable C native static-assets ABI.
+module noqeri.tern.static
+
+extern function httpServerListen(address: string, port: u32): isize
+extern function httpServerAcceptStatic(server: usize): isize
+extern function httpServerClose(handle: usize): void
+extern function httpServerRespondTyped(client: usize, status: int, contentType: string, body: string): isize
+extern function httpServerRespondBase64(client: usize, status: int, contentType: string, encoded: string): isize
+extern function httpServerReadMethod(client: usize): bool
+extern function httpServerRouteMatches(client: usize, path: string): bool
+extern function httpServerRedirectStatic(client: usize, location: string): isize
+
+export function static_listen(address: string, port: u32): isize {
+    return httpServerListen(address, port)
+}
+export function static_accept(server: usize): isize {
+    return httpServerAcceptStatic(server)
+}
+export function static_read_allowed(client: usize): bool {
+    return httpServerReadMethod(client)
+}
+export function static_matches(client: usize, path: string): bool {
+    return httpServerRouteMatches(client, path)
+}
+export function static_asset(client: usize, mime: string, data: string): isize {
+    return httpServerRespondBase64(client, 200, mime, data)
+}
+export function static_text(client: usize, status: int, body: string): isize {
+    return httpServerRespondTyped(client, status, "text/plain; charset=utf-8", body)
+}
+export function static_close(server: usize): void {
+    httpServerClose(server)
+}
+
+export function static_redirect(client: usize, location: string): isize {
+    return httpServerRedirectStatic(client, location)
+}
