@@ -10,6 +10,7 @@ extern function httpServerRespondTyped(client: usize, status: int, contentType: 
 extern function httpServerRespondBase64(client: usize, status: int, contentType: string, encoded: string): isize
 extern function httpServerReadMethod(client: usize): bool
 extern function httpServerRouteMatches(client: usize, path: string): bool
+extern function httpServerRedirectStatic(client: usize, location: string): isize
 
 export function static_listen(address: string, port: u32): isize {
     return httpServerListen(address, port)
@@ -31,4 +32,8 @@ export function static_text(client: usize, status: int, body: string): isize {
 }
 export function static_close(server: usize): void {
     httpServerClose(server)
+}
+
+export function static_redirect(client: usize, location: string): isize {
+    return httpServerRedirectStatic(client, location)
 }
