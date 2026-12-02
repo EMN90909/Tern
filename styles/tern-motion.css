@@ -16,3 +16,32 @@ html { scroll-behavior: smooth; }
   html { scroll-behavior: auto; }
   .tern-reveal, .tern-stagger > * { animation: none !important; }
 }
+
+/* Smooth route changes on supporting browsers; no runtime required. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(.2,.75,.25,1);
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
+
+.tern-interactive { transition: transform 160ms ease, opacity 160ms ease; }
+@media (hover:hover) { .tern-interactive:hover { transform: translateY(-2px); } }
+.tern-interactive:active { transform: scale(.98); }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .tern-scroll-reveal { animation: tern-reveal linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+  }
+}
+@supports selector(:has(*)) {
+  .tern-route-deck > .tern-route-panel:not(:first-child) { display: none; }
+  .tern-route-deck:has(> .tern-route-panel:target) > .tern-route-panel:not(:target) { display: none; }
+  .tern-route-deck > .tern-route-panel:target { display: block; animation: tern-reveal 220ms ease both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tern-interactive { transition: none !important; transform: none !important; }
+  .tern-scroll-reveal, .tern-route-deck > .tern-route-panel:target { animation: none !important; }
+}

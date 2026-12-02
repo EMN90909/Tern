@@ -83,3 +83,7 @@ archive and `noqeri pkg publish` sends it to the Nodules registry.
 
 Tern is dual-licensed under MIT and Apache License 2.0. Made by Noethric Labs;
 creator: Nasong'o Emmanuel.
+
+## Smooth navigation
+
+Use `styles/tern-motion.css` or the equivalent `motion_css()` helper for native route transitions, hover/press motion, stagger and supported scroll reveals. Motion honors reduced-motion preferences. For true zero-JS same-document panels, wrap sibling sections with distinct IDs and class `tern-route-panel` in `tern-route-deck`, and link to their fragments. The first panel is default; older browsers show all panels. For independently pre-rendered URLs without a full document reload, use the Noqeri compiler's opt-in `noqeri-web build-soft` mode (a small browser JS asset, no Node or client framework). Strict `build` remains zero JS; cross-document transitions do not eliminate document navigation. Tern does not implement a standalone browser router or change the native HTTP ABI.
