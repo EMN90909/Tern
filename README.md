@@ -23,6 +23,12 @@ JavaScript required for the server-rendered path.
 - SEO, AEO and GEO metadata helpers, including Article JSON-LD;
 - a CSS-only motion profile with strong ease-out, stagger support,
   `scroll-behavior: smooth` and `prefers-reduced-motion` handling.
+- explicit client-library adapters for GSAP, Lenis, Three.js, Lottie, Noqeri-UI,
+  shadcn/ui and Mantine; adapters emit preload/script tags only for runtime
+  assets and keep component registries opt-in;
+- progressive page shells with document prefetch, View Transitions when
+  supported, reduced-motion handling, and server-first HTML/JSON-LD output for
+  crawlers and answer-oriented consumers.
 
 The API is deliberately allocation-light and keeps ownership visible. Route
 storage is supplied by the application, which makes the same code usable in a
@@ -62,7 +68,10 @@ binary ABI still needs native implementations for `websocketUpgrade`, async
 handler values, HTTP/2, multipart extraction and callback-composed middleware.
 Those symbols are explicit in Tern so the ABI can evolve without a JavaScript
 or Node.js fallback; the package does not claim those runtime capabilities are
-already linked by the current SDK binary.
+already linked by the current SDK binary. Third-party client libraries remain
+application-owned assets: pin them, provide integrity metadata where the
+deployment supports it, and keep the server-rendered HTML meaningful with
+JavaScript disabled.
 
 ## Native websites
 

@@ -112,6 +112,43 @@ record WebSocketSession {
     open: bool
 }
 
+// Browser integrations are explicit opt-in assets. Tern does not bundle or
+// silently execute third-party JavaScript; the application chooses the URL,
+// integrity metadata and loading mode for each deployment.
+record ClientLibrary {
+    name: string
+    source: string
+    kind: string
+    integrity: string
+    module: bool
+    preload: bool
+}
+
+record RuntimePolicy {
+    prefetch: bool
+    viewTransitions: bool
+    reducedMotion: bool
+    hydrate: bool
+    botHtmlFallback: bool
+    maxPrefetchBytes: usize
+}
+
+record PageShell {
+    lang: string
+    title: string
+    body: string
+    head: string
+    styles: string
+    scripts: string
+}
+
+record BotPolicy {
+    renderHtml: bool
+    renderJsonLd: bool
+    cacheControl: string
+    status: int
+}
+
 export function request_init(out: *Request): bool {
     if out == null { return false }
     out.method = ""
@@ -428,4 +465,131 @@ export function motion_set_timing(out: *Motion, durationMs: int, delayMs: int, s
 
 export function motion_css(): string {
     return "html{scroll-behavior:smooth} .tern-reveal{animation:tern-reveal 420ms cubic-bezier(.23,1,.32,1) both} .tern-stagger>*{animation:tern-reveal 420ms cubic-bezier(.23,1,.32,1) both;animation-delay:calc(var(--tern-stagger,0ms) * var(--tern-index,0))} @keyframes tern-reveal{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}} @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.tern-reveal,.tern-stagger>*{animation:none!important}}"
+}
+
+export function client_library_init(out: *ClientLibrary, name: string, source: string, kind: string): bool {
+    if out == null || textLength(name) == 0 as usize || textLength(source) == 0 as usize || textLength(kind) == 0 as usize { return false }
+    out.name = name
+    out.source = source
+    out.kind = kind
+    out.integrity = ""
+    out.module = false
+    out.preload = true
+    return true
+}
+
+export function client_library_set_integrity(out: *ClientLibrary, integrity: string): bool {
+    if out == null || textLength(integrity) == 0 as usize { return false }
+    out.integrity = integrity
+    return true
+}
+
+export function client_library_gsap(out: *ClientLibrary): bool {
+    return client_library_init(out, "gsap", "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js", "animation")
+}
+
+export function client_library_lenis(out: *ClientLibrary): bool {
+    return client_library_init(out, "lenis", "https://unpkg.com/lenis@1.3.30/dist/lenis.min.js", "smooth-scroll")
+}
+
+export function client_library_three(out: *ClientLibrary): bool {
+    if !client_library_init(out, "three", "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.min.js", "webgl") { return false }
+    out.module = true
+    return true
+}
+
+export function client_library_lottie(out: *ClientLibrary): bool {
+    return client_library_init(out, "lottie", "https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js", "motion-vector")
+}
+
+export function client_library_noqeri_ui(out: *ClientLibrary): bool {
+    return client_library_init(out, "noqeri-ui", "noqeri://noqeri/ui", "native-components")
+}
+
+export function client_library_shadcn(out: *ClientLibrary): bool {
+    return client_library_init(out, "shadcn", "registry://shadcn/ui", "component-registry")
+}
+
+export function client_library_mantine(out: *ClientLibrary): bool {
+    return client_library_init(out, "mantine", "registry://mantine", "component-registry")
+}
+
+export function client_library_tag(library: *ClientLibrary): string {
+    if library == null || textLength(library.source) == 0 as usize { return "" }
+    if library.kind == "native-components" || library.kind == "component-registry" { return "" }
+    let result: string = ""
+    if library.preload { result = "<link rel=\"preload\" as=\"script\" href=\"" + library.source + "\">" }
+    result = result + "<script src=\"" + library.source + "\""
+    if library.module { result = result + " type=\"module\"" }
+    if textLength(library.integrity) > 0 as usize { result = result + " integrity=\"" + library.integrity + "\" crossorigin=\"anonymous\"" }
+    return result + "></script>"
+}
+
+export function runtime_policy_default(out: *RuntimePolicy): bool {
+    if out == null { return false }
+    out.prefetch = true
+    out.viewTransitions = true
+    out.reducedMotion = true
+    out.hydrate = true
+    out.botHtmlFallback = true
+    out.maxPrefetchBytes = 1048576 as usize
+    return true
+}
+
+export function runtime_policy_valid(policy: *RuntimePolicy): bool {
+    return policy != null && policy.maxPrefetchBytes > 0 as usize && policy.maxPrefetchBytes <= 16777216 as usize
+}
+
+export function route_prefetch(path: string): string {
+    if !route_pattern_valid(path) { return "" }
+    return "<link rel=\"prefetch\" as=\"document\" href=\"" + path + "\">"
+}
+
+export function runtime_navigation_script(policy: *RuntimePolicy): string {
+    if !runtime_policy_valid(policy) || (!policy.prefetch && !policy.viewTransitions) { return "" }
+    let result: string = "<script>(function(){const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
+    if policy.prefetch { result = result + "document.addEventListener('pointerover',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.origin!==location.origin)return;if(a.dataset.ternPrefetched)return;a.dataset.ternPrefetched='1';const l=document.createElement('link');l.rel='prefetch';l.as='document';l.href=a.href;document.head.appendChild(l)},{passive:true});" }
+    if policy.viewTransitions { result = result + "document.addEventListener('click',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||reduce||!document.startViewTransition||a.origin!==location.origin||a.target)return;e.preventDefault();document.startViewTransition(function(){location.href=a.href})});" }
+    return result + "})();</script>"
+}
+
+export function motion_runtime_script(): string {
+    return "<script>(function(){const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;if(reduce)return;if(window.Lenis){const lenis=new Lenis({smoothWheel:true});function frame(t){lenis.raf(t);requestAnimationFrame(frame)}requestAnimationFrame(frame)}if(window.gsap){document.querySelectorAll('[data-gsap-in]').forEach(function(e){gsap.from(e,{opacity:0,y:18,duration:.42,ease:'power3.out',clearProps:'transform'})})}if(window.lottie){document.querySelectorAll('[data-lottie]').forEach(function(e){if(e.dataset.lottie)lottie.loadAnimation({container:e,renderer:'svg',loop:true,autoplay:true,path:e.dataset.lottie})})}})();</script>"
+}
+
+export function bot_policy_default(out: *BotPolicy): bool {
+    if out == null { return false }
+    out.renderHtml = true
+    out.renderJsonLd = true
+    out.cacheControl = "public, max-age=60"
+    out.status = 200
+    return true
+}
+
+export function bot_policy_valid(policy: *BotPolicy): bool {
+    return policy != null && policy.status >= 200 && policy.status <= 599 && textLength(policy.cacheControl) > 0 as usize
+}
+
+export function seo_website_json_ld(name: string, description: string, url: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"WebSite\",\"name\":\"" + name + "\",\"description\":\"" + description + "\",\"url\":\"" + url + "\"}"
+}
+
+export function seo_faq_json_ld(question: string, answer: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"" + question + "\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"" + answer + "\"}}]}"
+}
+
+export function page_shell_init(out: *PageShell, lang: string, title: string, body: string): bool {
+    if out == null || textLength(lang) == 0 as usize || textLength(title) == 0 as usize { return false }
+    out.lang = lang
+    out.title = title
+    out.body = body
+    out.head = ""
+    out.styles = ""
+    out.scripts = ""
+    return true
+}
+
+export function page_shell_html(page: *PageShell): string {
+    if page == null { return "" }
+    return "<!doctype html><html lang=\"" + page.lang + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>" + page.title + "</title>" + page.head + page.styles + "</head><body>" + page.body + page.scripts + "</body></html>"
 }
