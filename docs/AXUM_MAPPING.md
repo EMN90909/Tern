@@ -14,7 +14,8 @@
 | graceful shutdown | application-owned `Server.open` lifecycle and `server_close` |
 | `tower-http` preload/cache headers | `RuntimePolicy`, `route_prefetch` and explicit `PageShell` head output |
 | HTML templates / SSR | `PageShell` plus `page_shell_html` (server-first, caller-owned strings) |
-| client enhancement | `ClientLibrary` adapters and `runtime_navigation_script` |
+| client enhancement | ClientLibrary adapters and runtime_navigation_script |
+| search metadata and discovery | Seo, seo_head, seo_robots_txt, seo_sitemap_url and seo_hreflang |
 
 Tern currently implements the native, allocation-light core that can run on
 the existing Noqeri bootstrap HTTP ABI. It does not claim full Axum parity:

@@ -18,6 +18,7 @@ function main(): int {
     let seo: Seo
     if !seo_init(&seo, "Tern", "Native web for Noqeri", "https://example.test/") { return 7 }
     seo_set_json_ld(&seo, seo_article_json_ld("Tern", "Native web", "https://example.test/"))
+    if !seo_set_social(&seo, "Tern", "https://example.test/og.png", "summary_large_image") || !seo_set_locale(&seo, "en-US") { return 26 }
     if textLength(seo_head(&seo)) == 0 as usize { return 8 }
 
     let motion: Motion
@@ -46,6 +47,13 @@ function main(): int {
     let bot: BotPolicy
     if !bot_policy_default(&bot) || !bot_policy_valid(&bot) { return 22 }
     if textLength(seo_website_json_ld("Tern", "Native web", "https://example.test/")) == 0 as usize { return 23 }
+    if textLength(seo_webpage_json_ld("Tern", "Native web", "https://example.test/", "en-US")) == 0 as usize { return 27 }
+    if textLength(seo_breadcrumb_json_ld("Tern", "https://example.test/")) == 0 as usize { return 28 }
+    if textLength(seo_organization_json_ld("Noqeri", "https://example.test/", "https://example.test/logo.png")) == 0 as usize { return 29 }
+    if textLength(seo_answer_json_ld("What is Tern?", "A native web layer.", "https://example.test/faq")) == 0 as usize { return 30 }
+    if textLength(seo_hreflang("en-US", "https://example.test/en")) == 0 as usize { return 31 }
+    if textLength(seo_robots_txt("https://example.test/sitemap.xml")) == 0 as usize { return 32 }
+    if textLength(seo_sitemap_url("https://example.test/", "2026-12-04")) == 0 as usize { return 33 }
     let page: PageShell
     if !page_shell_init(&page, "en", "Tern", "<main data-gsap-in>hello</main>") { return 24 }
     page.scripts = motion_runtime_script()

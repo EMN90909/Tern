@@ -1,6 +1,8 @@
 <!-- Made by Noethric Labs | Creator: Nasong'o Emmanuel | License: MIT OR Apache-2.0 -->
 # Tern for Noqeri
 
+Development package version: 0.0.4.
+
 Tern is Noqeri's native web application layer, inspired by Axum's explicit
 router and request/response model. It is designed for the native toolchain:
 Noqeri source in, one native executable out, with no Node.js, npm or browser
@@ -20,7 +22,9 @@ JavaScript required for the server-rendered path.
   bounded request sizes;
 - browser-compatible WebSocket upgrade/session primitives with bounded frames,
   message limits, protocol selection and close-code validation;
-- SEO, AEO and GEO metadata helpers, including Article JSON-LD;
+- SEO, AEO and GEO fundamentals: canonical/robots/social metadata, reciprocal
+  hreflang, robots.txt and sitemap fragments, WebPage/Breadcrumb/FAQ/Q&A/
+  Organization/LocalBusiness JSON-LD helpers, and server-first answer content;
 - a CSS-only motion profile with strong ease-out, stagger support,
   `scroll-behavior: smooth` and `prefers-reduced-motion` handling.
 - explicit client-library adapters for GSAP, Lenis, Three.js, Lottie, Noqeri-UI,
@@ -72,6 +76,8 @@ already linked by the current SDK binary. Third-party client libraries remain
 application-owned assets: pin them, provide integrity metadata where the
 deployment supports it, and keep the server-rendered HTML meaningful with
 JavaScript disabled.
+
+The search contract and examples live in SEO_AEO_GEO.md.
 
 ## Native websites
 

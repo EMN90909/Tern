@@ -2,7 +2,7 @@
 # Creator: Nasong'o Emmanuel
 # License: MIT OR Apache-2.0
 name = "noqeri/tern"
-version = "0.0.3"
+version = "0.0.4"
 language = "Noqeri"
 edition = "2026"
 entry = "src/tern.noqeri"

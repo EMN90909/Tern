@@ -67,6 +67,10 @@ record Seo {
     canonical: string
     robots: string
     jsonLd: string
+    locale: string
+    siteName: string
+    ogImage: string
+    twitterCard: string
 }
 
 record Motion {
@@ -416,6 +420,10 @@ export function seo_init(out: *Seo, title: string, description: string, canonica
     out.canonical = canonical
     out.robots = "index,follow"
     out.jsonLd = ""
+    out.locale = ""
+    out.siteName = ""
+    out.ogImage = ""
+    out.twitterCard = "summary"
     return true
 }
 
@@ -431,10 +439,34 @@ export function seo_set_json_ld(out: *Seo, jsonLd: string): bool {
     return true
 }
 
+export function seo_set_social(out: *Seo, siteName: string, image: string, card: string): bool {
+    if out == null || textLength(siteName) == 0 as usize || textLength(card) == 0 as usize { return false }
+    out.siteName = siteName
+    out.ogImage = image
+    out.twitterCard = card
+    return true
+}
+
+export function seo_set_locale(out: *Seo, locale: string): bool {
+    if out == null || textLength(locale) == 0 as usize { return false }
+    out.locale = locale
+    return true
+}
+
+export function seo_hreflang(locale: string, url: string): string {
+    if textLength(locale) == 0 as usize || textLength(url) == 0 as usize { return "" }
+    return "<link rel=\"alternate\" hreflang=\"" + locale + "\" href=\"" + url + "\">"
+}
+
 export function seo_head(meta: *Seo): string {
     if meta == null { return "" }
     let result: string = "<title>" + meta.title + "</title><meta name=\"description\" content=\"" + meta.description + "\"><meta name=\"robots\" content=\"" + meta.robots + "\">"
     if textLength(meta.canonical) > 0 as usize { result = result + "<link rel=\"canonical\" href=\"" + meta.canonical + "\">" }
+    if textLength(meta.locale) > 0 as usize { result = result + "<meta property=\"og:locale\" content=\"" + meta.locale + "\">" }
+    if textLength(meta.siteName) > 0 as usize { result = result + "<meta property=\"og:site_name\" content=\"" + meta.siteName + "\">" }
+    result = result + "<meta property=\"og:title\" content=\"" + meta.title + "\"><meta property=\"og:description\" content=\"" + meta.description + "\"><meta name=\"twitter:card\" content=\"" + meta.twitterCard + "\">"
+    if textLength(meta.canonical) > 0 as usize { result = result + "<meta property=\"og:url\" content=\"" + meta.canonical + "\">" }
+    if textLength(meta.ogImage) > 0 as usize { result = result + "<meta property=\"og:image\" content=\"" + meta.ogImage + "\"><meta name=\"twitter:image\" content=\"" + meta.ogImage + "\">" }
     if textLength(meta.jsonLd) > 0 as usize { result = result + "<script type=\"application/ld+json\">" + meta.jsonLd + "</script>" }
     return result
 }
@@ -576,6 +608,43 @@ export function seo_website_json_ld(name: string, description: string, url: stri
 
 export function seo_faq_json_ld(question: string, answer: string): string {
     return "{\"@context\":\"https://schema.org\",\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"" + question + "\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"" + answer + "\"}}]}"
+}
+
+export function seo_webpage_json_ld(name: string, description: string, url: string, locale: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"" + name + "\",\"description\":\"" + description + "\",\"url\":\"" + url + "\",\"inLanguage\":\"" + locale + "\"}"
+}
+
+export function seo_breadcrumb_json_ld(name: string, url: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"BreadcrumbList\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"" + name + "\",\"item\":\"" + url + "\"}]}"
+}
+
+export function seo_organization_json_ld(name: string, url: string, logo: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"Organization\",\"name\":\"" + name + "\",\"url\":\"" + url + "\",\"logo\":\"" + logo + "\"}"
+}
+
+export function seo_local_business_json_ld(name: string, url: string, locality: string, country: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"LocalBusiness\",\"name\":\"" + name + "\",\"url\":\"" + url + "\",\"address\":{\"@type\":\"PostalAddress\",\"addressLocality\":\"" + locality + "\",\"addressCountry\":\"" + country + "\"}}"
+}
+
+export function seo_answer_json_ld(question: string, answer: string, url: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"QAPage\",\"mainEntity\":{\"@type\":\"Question\",\"name\":\"" + question + "\",\"answerCount\":1,\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"" + answer + "\",\"url\":\"" + url + "\"}}}"
+}
+
+export function seo_speakable_json_ld(cssSelector: string, url: string): string {
+    return "{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"url\":\"" + url + "\",\"speakable\":{\"@type\":\"SpeakableSpecification\",\"cssSelector\":[\"" + cssSelector + "\"]}}"
+}
+
+export function seo_robots_txt(sitemapUrl: string): string {
+    let result: string = "User-agent: *\nAllow: /\n"
+    if textLength(sitemapUrl) > 0 as usize { result = result + "Sitemap: " + sitemapUrl + "\n" }
+    return result
+}
+
+export function seo_sitemap_url(url: string, lastModified: string): string {
+    if textLength(url) == 0 as usize { return "" }
+    let result: string = "<url><loc>" + url + "</loc>"
+    if textLength(lastModified) > 0 as usize { result = result + "<lastmod>" + lastModified + "</lastmod>" }
+    return result + "</url>"
 }
 
 export function page_shell_init(out: *PageShell, lang: string, title: string, body: string): bool {
