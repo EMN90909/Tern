@@ -3,7 +3,7 @@
 // License: MIT OR Apache-2.0
 package {
     name: "noqeri/tern"
-    version: "0.0.4"
+    version: "0.0.5"
     edition: "2026"
     entry: "src/tern.noqeri"
     profile: "library"
