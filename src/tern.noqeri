@@ -5,6 +5,7 @@
 module noqeri.tern
 
 extern function intToString(value: int): string
+extern function textEquals(left: string, right: string): bool
 extern function httpServerListen(address: string, port: u32): isize
 extern function httpServerAccept(server: usize): isize
 extern function httpServerRespondTyped(client: usize, status: int, contentType: string, body: string): isize
@@ -181,14 +182,14 @@ export function request_from_client(client: usize, out: *Request): bool {
 }
 
 export function request_is(request: *Request, method: string, path: string): bool {
-    return request != null && request.method == method && request.path == path
+    return request != null && textEquals(request.method, method) && textEquals(request.path, path)
 }
 
 export function request_header(request: *Request, name: string): string {
     if request == null || textLength(name) == 0 as usize { return "" }
-    if name == "content-type" { return request.contentType }
-    if name == "authorization" { return request.authorization }
-    if name == "user-agent" { return request.userAgent }
+    if textEquals(name, "content-type") { return request.contentType }
+    if textEquals(name, "authorization") { return request.authorization }
+    if textEquals(name, "user-agent") { return request.userAgent }
     return ""
 }
 
@@ -293,7 +294,7 @@ export function router_add(out: *Router, method: string, path: string, name: str
     if textLength(method) == 0 as usize || !route_pattern_valid(path) { return false }
     let i: usize = 0 as usize
     while i < out.length {
-        if out.routes[i].method == method && out.routes[i].path == path { return false }
+        if textEquals(out.routes[i].method, method) && textEquals(out.routes[i].path, path) { return false }
         i = i + 1 as usize
     }
     out.routes[out.length].method = method
@@ -309,7 +310,7 @@ export function router_find(router: *Router, method: string, path: string): isiz
     if router == null || router.routes == null { return -1 as isize }
     let i: usize = 0 as usize
     while i < router.length {
-        if router.routes[i].method == method && router.routes[i].path == path { return i as isize }
+        if textEquals(router.routes[i].method, method) && textEquals(router.routes[i].path, path) { return i as isize }
         i = i + 1 as usize
     }
     return -1 as isize
@@ -578,7 +579,7 @@ export function client_library_mantine(out: *ClientLibrary): bool {
 
 export function client_library_tag(library: *ClientLibrary): string {
     if library == null || textLength(library.source) == 0 as usize { return "" }
-    if library.kind == "native-components" || library.kind == "component-registry" { return "" }
+    if textEquals(library.kind, "native-components") || textEquals(library.kind, "component-registry") { return "" }
     let result: string = ""
     if library.preload { result = "<link rel=\"preload\" as=\"script\" href=\"" + library.source + "\">" }
     result = result + "<script src=\"" + library.source + "\""
@@ -625,15 +626,15 @@ export function runtime_navigation_script(policy: *RuntimePolicy): string {
 export function page_transition_css(durationMs: int, effect: string): string {
     if durationMs < 0 as int || durationMs > 30000 as int { return "" }
     let easing: string = "cubic-bezier(.22,1,.36,1)"
-    if effect == "linear" { easing = "linear" }
-    else if effect == "in" { easing = "ease-in" }
-    else if effect == "out" { easing = "ease-out" }
-    else if effect == "inOut" { easing = "ease-in-out" }
-    else if effect != "fade" && effect != "slide" && effect != "scale" && effect != "smooth" { return "" }
+    if textEquals(effect, "linear") { easing = "linear" }
+    else if textEquals(effect, "in") { easing = "ease-in" }
+    else if textEquals(effect, "out") { easing = "ease-out" }
+    else if textEquals(effect, "inOut") { easing = "ease-in-out" }
+    else if !textEquals(effect, "fade") && !textEquals(effect, "slide") && !textEquals(effect, "scale") && !textEquals(effect, "smooth") { return "" }
     let oldTransform: string = "translateY(0)"
     let newTransform: string = "translateY(0)"
-    if effect == "slide" { oldTransform = "translateX(-1rem)" newTransform = "translateX(1rem)" }
-    else if effect == "scale" { oldTransform = "scale(.98)" newTransform = "scale(1.02)" }
+    if textEquals(effect, "slide") { oldTransform = "translateX(-1rem)" newTransform = "translateX(1rem)" }
+    else if textEquals(effect, "scale") { oldTransform = "scale(.98)" newTransform = "scale(1.02)" }
     return "@view-transition { navigation: auto; }::view-transition-old(root),::view-transition-new(root){animation-duration:" + intToString(durationMs) + "ms;animation-timing-function:" + easing + ";}::view-transition-old(root){animation-name:tern-page-out;}::view-transition-new(root){animation-name:tern-page-in;}@keyframes tern-page-out{to{opacity:0;transform:" + oldTransform + ";}}@keyframes tern-page-in{from{opacity:0;transform:" + newTransform + ";}}@media(prefers-reduced-motion:reduce){@view-transition{navigation:none;}}"
 }
 
