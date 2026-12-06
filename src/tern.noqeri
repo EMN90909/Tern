@@ -751,7 +751,7 @@ export function response_cache_private(out: *Response): bool {
 
 export function page_shell_html_static(page: *PageShell): string {
     if page == null { return "" }
-    return "<!doctype html><html lang=\\"" + page.lang + "\\"><head><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width, initial-scale=1\\"><title>" + page.title + "</title>" + page.head + page.styles + "</head><body>" + page.body + "</body></html>"
+    return "<!doctype html><html lang=\"" + page.lang + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>" + page.title + "</title>" + page.head + page.styles + "</head><body>" + page.body + "</body></html>"
 }
 
 export function runtime_policy_is_lean(policy: *RuntimePolicy): bool {
