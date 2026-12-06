@@ -44,7 +44,7 @@ function main(): int {
     let nativeUi: ClientLibrary
     if !client_library_noqeri_ui(&nativeUi) || textLength(client_library_tag(&nativeUi)) != 0 as usize { return 19 }
     let runtimePolicy: RuntimePolicy
-    if !runtime_policy_default(&runtimePolicy) || !runtime_policy_valid(&runtimePolicy) { return 20 }
+    if !runtime_policy_default(&runtimePolicy) || !runtime_policy_valid(&runtimePolicy) || !runtime_policy_is_lean(&runtimePolicy) { return 20 }
     if textLength(runtime_navigation_script(&runtimePolicy)) == 0 as usize { return 21 }
     let bot: BotPolicy
     if !bot_policy_default(&bot) || !bot_policy_valid(&bot) { return 22 }
@@ -63,6 +63,6 @@ function main(): int {
     let page: PageShell
     if !page_shell_init(&page, "en", "Tern", "<main data-gsap-in>hello</main>") { return 24 }
     page.scripts = motion_runtime_script()
-    if textLength(page_shell_html(&page)) == 0 as usize { return 25 }
+    if textLength(page_shell_html(&page)) == 0 as usize || textLength(page_shell_html_static(&page)) == 0 as usize { return 25 }
     return 0
 }
