@@ -1,7 +1,7 @@
 <!-- Made by Noethric Labs | Creator: Nasong'o Emmanuel | License: MIT OR Apache-2.0 -->
 # Tern for Noqeri
 
-Development package version: 0.0.4.
+Development package version: 0.0.5.
 
 Tern is Noqeri's native web application layer, inspired by Axum's explicit
 router and request/response model. It is designed for the native toolchain:
@@ -17,6 +17,8 @@ JavaScript required for the server-rendered path.
   records;
 - native HTTP listen/accept/respond bridges;
 - HTML, JSON, text and redirect responses;
+- concise request matching and common response helpers;
+- cache-control and redirect headers are carried through the native HTTP ABI;
 - security-first middleware policy validation;
 - API endpoint contracts for JSON/text bodies, authentication requirements and
   bounded request sizes;
