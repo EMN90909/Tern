@@ -1,7 +1,7 @@
 <!-- Made by Noethric Labs | Creator: Nasong'o Emmanuel | License: MIT OR Apache-2.0 -->
 # Tern for Noqeri
 
-Development package version: 0.0.5.
+Development package version: 0.3.0.
 
 Tern is Noqeri's native web application layer, inspired by Axum's explicit
 router and request/response model. It is designed for the native toolchain:
