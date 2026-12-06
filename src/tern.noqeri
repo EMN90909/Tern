@@ -4,6 +4,7 @@
 // Tern: native Noqeri web primitives inspired by Axum.
 module noqeri.tern
 
+extern function intToString(value: int): string
 extern function httpServerListen(address: string, port: u32): isize
 extern function httpServerAccept(server: usize): isize
 extern function httpServerRespondTyped(client: usize, status: int, contentType: string, body: string): isize
@@ -135,6 +136,7 @@ record RuntimePolicy {
     reducedMotion: bool
     hydrate: bool
     botHtmlFallback: bool
+    clientNavigation: bool
     maxPrefetchBytes: usize
 }
 
@@ -150,6 +152,7 @@ record PageShell {
 record BotPolicy {
     renderHtml: bool
     renderJsonLd: bool
+    allowCrawlers: bool
     cacheControl: string
     status: int
 }
@@ -591,6 +594,7 @@ export function runtime_policy_default(out: *RuntimePolicy): bool {
     out.reducedMotion = true
     out.hydrate = true
     out.botHtmlFallback = true
+    out.clientNavigation = true
     out.maxPrefetchBytes = 1048576 as usize
     return true
 }
@@ -608,8 +612,32 @@ export function runtime_navigation_script(policy: *RuntimePolicy): string {
     if !runtime_policy_valid(policy) || (!policy.prefetch && !policy.viewTransitions) { return "" }
     let result: string = "<script>(function(){const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
     if policy.prefetch { result = result + "document.addEventListener('pointerover',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.origin!==location.origin)return;if(a.dataset.ternPrefetched)return;a.dataset.ternPrefetched='1';const l=document.createElement('link');l.rel='prefetch';l.as='document';l.href=a.href;document.head.appendChild(l)},{passive:true});" }
-    if policy.viewTransitions { result = result + "document.addEventListener('click',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||reduce||!document.startViewTransition||a.origin!==location.origin||a.target)return;e.preventDefault();document.startViewTransition(function(){location.href=a.href})});" }
+    if policy.viewTransitions && policy.clientNavigation { result = result + "async function tnNavigate(a,mode){const apply=async()=>{const r=await fetch(a.href,{headers:{Accept:'text/html'},credentials:'same-origin'});if(!r.ok)throw Error('navigation '+r.status);const t=await r.text();if(t.length>1048576)throw Error('navigation response too large');const d=new DOMParser().parseFromString(t,'text/html');if(!d.body)throw Error('invalid navigation document');document.body.replaceWith(d.body);document.title=d.title;history[mode==='push'?'pushState':'replaceState']({},'',a.href);};try{if(!reduce&&document.startViewTransition)await document.startViewTransition(apply).finished;else await apply();window.scrollTo(0,0)}catch(_){location.href=a.href}};document.addEventListener('click',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.hasAttribute('download')||a.target||a.origin!==location.origin||a.hash)return;e.preventDefault();tnNavigate(a,'push')});window.addEventListener('popstate',function(){tnNavigate({href:location.href},'replace')});" }
+    else if policy.viewTransitions { result = result + "document.addEventListener('click',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||reduce||!document.startViewTransition||a.origin!==location.origin||a.target)return;e.preventDefault();document.startViewTransition(function(){location.href=a.href})});" }
     return result + "})();</script>"
+}
+
+// CSS document transitions work with ordinary links and do not require a
+// client runtime. Browsers that do not implement View Transitions simply use
+// the normal navigation path.
+export function page_transition_css(durationMs: int, effect: string): string {
+    if durationMs < 0 as int || durationMs > 30000 as int { return "" }
+    let easing: string = "cubic-bezier(.22,1,.36,1)"
+    if effect == "linear" { easing = "linear" }
+    else if effect == "in" { easing = "ease-in" }
+    else if effect == "out" { easing = "ease-out" }
+    else if effect == "inOut" { easing = "ease-in-out" }
+    else if effect != "fade" && effect != "slide" && effect != "scale" && effect != "smooth" { return "" }
+    let oldTransform: string = "translateY(0)"
+    let newTransform: string = "translateY(0)"
+    if effect == "slide" { oldTransform = "translateX(-1rem)" newTransform = "translateX(1rem)" }
+    else if effect == "scale" { oldTransform = "scale(.98)" newTransform = "scale(1.02)" }
+    return "@view-transition { navigation: auto; }::view-transition-old(root),::view-transition-new(root){animation-duration:" + intToString(durationMs) + "ms;animation-timing-function:" + easing + ";}::view-transition-old(root){animation-name:tern-page-out;}::view-transition-new(root){animation-name:tern-page-in;}@keyframes tern-page-out{to{opacity:0;transform:" + oldTransform + ";}}@keyframes tern-page-in{from{opacity:0;transform:" + newTransform + ";}}@media(prefers-reduced-motion:reduce){@view-transition{navigation:none;}}"
+}
+
+export function page_prefetch_link(path: string): string {
+    if !route_pattern_valid(path) { return "" }
+    return "<link rel=\"prefetch\" as=\"document\" href=\"" + path + "\">"
 }
 
 export function motion_runtime_script(): string {
@@ -620,6 +648,7 @@ export function bot_policy_default(out: *BotPolicy): bool {
     if out == null { return false }
     out.renderHtml = true
     out.renderJsonLd = true
+    out.allowCrawlers = true
     out.cacheControl = "public, max-age=60"
     out.status = 200
     return true
@@ -662,9 +691,19 @@ export function seo_speakable_json_ld(cssSelector: string, url: string): string 
 }
 
 export function seo_robots_txt(sitemapUrl: string): string {
-    let result: string = "User-agent: *\nAllow: /\n"
+    return seo_robots_txt_policy(true, sitemapUrl)
+}
+
+export function seo_robots_txt_policy(allowBots: bool, sitemapUrl: string): string {
+    let result: string = "User-agent: *\n"
+    if allowBots { result = result + "Allow: /\n" }
+    else { result = result + "Disallow: /\n" }
     if textLength(sitemapUrl) > 0 as usize { result = result + "Sitemap: " + sitemapUrl + "\n" }
     return result
+}
+
+export function seo_llms_txt(name: string, description: string, url: string): string {
+    return "# " + name + "\n\n> " + description + "\n\n- Canonical: " + url + "\n"
 }
 
 export function seo_sitemap_url(url: string, lastModified: string): string {
