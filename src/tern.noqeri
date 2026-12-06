@@ -7,6 +7,7 @@ module noqeri.tern
 extern function httpServerListen(address: string, port: u32): isize
 extern function httpServerAccept(server: usize): isize
 extern function httpServerRespondTyped(client: usize, status: int, contentType: string, body: string): isize
+extern function httpServerRespond(client: usize, status: int, contentType: string, body: string, cacheControl: string, location: string): isize
 extern function httpServerRequestMethod(client: usize): string
 extern function httpServerRequestPath(client: usize): string
 extern function httpServerRequestBody(client: usize): string
@@ -176,6 +177,18 @@ export function request_from_client(client: usize, out: *Request): bool {
     return textLength(out.method) > 0 as usize && textLength(out.path) > 0 as usize
 }
 
+export function request_is(request: *Request, method: string, path: string): bool {
+    return request != null && request.method == method && request.path == path
+}
+
+export function request_header(request: *Request, name: string): string {
+    if request == null || textLength(name) == 0 as usize { return "" }
+    if name == "content-type" { return request.contentType }
+    if name == "authorization" { return request.authorization }
+    if name == "user-agent" { return request.userAgent }
+    return ""
+}
+
 export function response_init(out: *Response): bool {
     if out == null { return false }
     out.status = 200
@@ -213,6 +226,14 @@ export function response_text(out: *Response, status: int, body: string): bool {
     return true
 }
 
+export function response_ok(out: *Response, body: string): bool { return response_text(out, 200, body) }
+export function response_created(out: *Response, body: string): bool { return response_text(out, 201, body) }
+export function response_bad_request(out: *Response, body: string): bool { return response_text(out, 400, body) }
+export function response_unauthorized(out: *Response, body: string): bool { return response_text(out, 401, body) }
+export function response_forbidden(out: *Response, body: string): bool { return response_text(out, 403, body) }
+export function response_not_found(out: *Response, body: string): bool { return response_text(out, 404, body) }
+export function response_server_error(out: *Response, body: string): bool { return response_text(out, 500, body) }
+
 export function response_redirect(out: *Response, location: string, permanent: bool): bool {
     if out == null || textLength(location) == 0 as usize { return false }
     response_init(out)
@@ -224,6 +245,12 @@ export function response_redirect(out: *Response, location: string, permanent: b
     return true
 }
 
+export function response_set_location(out: *Response, location: string): bool {
+    if out == null || textLength(location) == 0 as usize { return false }
+    out.location = location
+    return true
+}
+
 export function response_set_cache(out: *Response, value: string): bool {
     if out == null || textLength(value) == 0 as usize { return false }
     out.cacheControl = value
@@ -232,7 +259,7 @@ export function response_set_cache(out: *Response, value: string): bool {
 
 export function response_write(client: usize, response: *Response): isize {
     if response == null || response.status < 100 || response.status > 599 { return -2 as isize }
-    return httpServerRespondTyped(client, response.status, response.contentType, response.body)
+    return httpServerRespond(client, response.status, response.contentType, response.body, response.cacheControl, response.location)
 }
 
 export function route_method_get(): string { return "GET" }
