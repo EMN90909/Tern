@@ -33,6 +33,16 @@ For localized pages, emit reciprocal seo_hreflang links and keep the canonical
 URL for each language version self-consistent. Keep sitemap entries canonical
 and return stable 200, 3xx or 4xx statuses.
 
+Crawler policy is explicit and server-rendered:
+
+    GET /robots.txt -> seo_robots_txt_policy(true, "https://example.test/sitemap.xml")
+    GET /private/robots.txt -> seo_robots_txt_policy(false, "")
+
+Use disallow rules for private or account-only deployments. `robots.txt` is
+advisory; authentication and authorization must still protect private
+resources. `seo_llms_txt` can expose a concise discovery summary for answer
+systems, but it is not an indexing or access-control mechanism.
+
 ## AEO/GEO content rules
 
 - Put a concise, direct answer near the top of the page, followed by evidence,
