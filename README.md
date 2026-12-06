@@ -35,6 +35,9 @@ JavaScript required for the server-rendered path.
 - progressive page shells with document prefetch, View Transitions when
   supported, reduced-motion handling, and server-first HTML/JSON-LD output for
   crawlers and answer-oriented consumers.
+- CSS document transitions and route prefetch links that work with ordinary
+  anchors when JavaScript is disabled; optional client navigation can then
+  reconcile fetched HTML without a full document reload.
 
 The API is deliberately allocation-light and keeps ownership visible. Route
 storage is supplied by the application, which makes the same code usable in a
@@ -81,12 +84,22 @@ JavaScript disabled.
 
 The search contract and examples live in SEO_AEO_GEO.md.
 
+For crawl control use `seo_robots_txt_policy(true, sitemap)` to permit crawlers
+or `seo_robots_txt_policy(false, "")` to disallow the site. `seo_llms_txt`
+provides a small answer-oriented discovery document; it does not override
+`robots.txt` or guarantee indexing.
+
 ## Native websites
 
 For a complete no-JavaScript website, use Tern's primitives with Noqeri's
 native web compiler (`noqeri-web build`, `serve-app`, or `compile`). The browser
 receives ordinary HTML/CSS. Motion is progressive enhancement and never hides
 content when motion is disabled.
+
+Use `page_transition_css(280, "slide")` in the page shell for JavaScript-free
+cross-document transitions on supporting browsers. The ordinary anchor remains
+the fallback. With the optional reactive client enabled, Tern can fetch and
+reconcile same-origin pages in place and wrap the update in View Transitions.
 
 ## Package format
 
