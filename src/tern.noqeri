@@ -589,13 +589,15 @@ export function client_library_tag(library: *ClientLibrary): string {
 
 export function runtime_policy_default(out: *RuntimePolicy): bool {
     if out == null { return false }
-    out.prefetch = true
-    out.viewTransitions = true
+    // Lean-by-default: server-rendered HTML is complete without a browser runtime.
+    // Prefetch, hydration and client navigation are explicit opt-ins.
+    out.prefetch = false
+    out.viewTransitions = false
     out.reducedMotion = true
-    out.hydrate = true
+    out.hydrate = false
     out.botHtmlFallback = true
-    out.clientNavigation = true
-    out.maxPrefetchBytes = 1048576 as usize
+    out.clientNavigation = false
+    out.maxPrefetchBytes = 65536 as usize
     return true
 }
 
@@ -727,4 +729,31 @@ export function page_shell_init(out: *PageShell, lang: string, title: string, bo
 export function page_shell_html(page: *PageShell): string {
     if page == null { return "" }
     return "<!doctype html><html lang=\"" + page.lang + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>" + page.title + "</title>" + page.head + page.styles + "</head><body>" + page.body + page.scripts + "</body></html>"
+}
+
+
+// Fast-path response/page helpers. These deliberately emit no JavaScript and
+// are suitable for the first response and cacheable public pages.
+export function response_cache_public(out: *Response, maxAgeSeconds: int): bool {
+    if out == null || maxAgeSeconds < 0 || maxAgeSeconds > 31536000 { return false }
+    return response_set_cache(out, "public, max-age=" + intToString(maxAgeSeconds) + ", stale-while-revalidate=60")
+}
+
+export function response_cache_immutable(out: *Response, maxAgeSeconds: int): bool {
+    if out == null || maxAgeSeconds < 0 || maxAgeSeconds > 31536000 { return false }
+    return response_set_cache(out, "public, max-age=" + intToString(maxAgeSeconds) + ", immutable")
+}
+
+export function response_cache_private(out: *Response): bool {
+    if out == null { return false }
+    return response_set_cache(out, "private, no-store")
+}
+
+export function page_shell_html_static(page: *PageShell): string {
+    if page == null { return "" }
+    return "<!doctype html><html lang=\\"" + page.lang + "\\"><head><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width, initial-scale=1\\"><title>" + page.title + "</title>" + page.head + page.styles + "</head><body>" + page.body + "</body></html>"
+}
+
+export function runtime_policy_is_lean(policy: *RuntimePolicy): bool {
+    return policy != null && !policy.hydrate && !policy.clientNavigation && !policy.prefetch && !policy.viewTransitions
 }
