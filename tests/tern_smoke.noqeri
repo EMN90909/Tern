@@ -29,6 +29,8 @@ function main(): int {
     let api: ApiEndpoint
     if !api_endpoint_init(&api, "POST", "/api/contact", "application/json", "application/json") { return 12 }
     if !api_endpoint_requires_auth(&api, true) || !api_endpoint_set_body_limit(&api, 65536 as usize) || !api_endpoint_valid(&api) { return 13 }
+    let response: Response
+    if !response_ok(&response, "ok") || !response_set_cache(&response, "public, max-age=60") || !response_set_location(&response, "/next") { return 34 }
 
     let wsPolicy: WebSocketPolicy
     if !websocket_policy_default(&wsPolicy, "/ws") || !websocket_policy_valid(&wsPolicy) { return 14 }
