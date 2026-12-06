@@ -56,6 +56,10 @@ function main(): int {
     if textLength(seo_hreflang("en-US", "https://example.test/en")) == 0 as usize { return 31 }
     if textLength(seo_robots_txt("https://example.test/sitemap.xml")) == 0 as usize { return 32 }
     if textLength(seo_sitemap_url("https://example.test/", "2026-12-04")) == 0 as usize { return 33 }
+    if textLength(seo_robots_txt_policy(false, "")) == 0 as usize { return 34 }
+    if textLength(seo_llms_txt("Tern", "Native web for Noqeri", "https://example.test/")) == 0 as usize { return 35 }
+    if textLength(page_transition_css(280, "slide")) == 0 as usize { return 36 }
+    if textLength(page_prefetch_link("/about")) == 0 as usize { return 37 }
     let page: PageShell
     if !page_shell_init(&page, "en", "Tern", "<main data-gsap-in>hello</main>") { return 24 }
     page.scripts = motion_runtime_script()
