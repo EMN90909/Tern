@@ -1,0 +1,6 @@
+# mode kind route origin-path tail-path ttl-sec stale-sec
+ssr html / / - 0 0
+ssg html /about /about - 0 0
+isr html /news /news - 15 60
+isr fragment /_fragments/news /_fragments/news - 15 60
+stream html /report /_render/report-shell /_render/report-tail 0 0
