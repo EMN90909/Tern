@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+import "../src/tern.noqeri"
+
+let config: ServerConfig
+server_config_default(&config)
+let server: Server
+server_listen(&server, &config)
+let policy: RuntimePolicy
+runtime_policy_default(&policy)
+policy.clientNavigation = true
+policy.prefetch = true
+policy.viewTransitions = true
+while server.open {
+    let client: isize = server_accept(&server)
+    if client < 0 as isize { break }
+    let req: Request
+    let res: Response
+    request_from_client(client as usize, &req)
+    let page: PageShell
+    if request_is(&req, "GET", "/") || request_is(&req, "GET", "/_fragments/home") {
+        page_shell_init(&page, "en", "Home", "<h1>Home</h1><p>Native Tern.</p>")
+    } else {
+        page_shell_init(&page, "en", "About", "<h1>About</h1><p>The header stays mounted.</p>")
+    }
+    page.scripts = runtime_navigation_script(&policy)
+    let nav: string = "<header><input aria-label=\"Persistent state\"><nav><a href=\"/\" data-tern-fragment-url=\"/_fragments/home\">Home</a> <a href=\"/about\" data-tern-fragment-url=\"/_fragments/about\">About</a></nav></header>"
+    if request_is(&req, "GET", "/_fragments/home") || request_is(&req, "GET", "/_fragments/about") {
+        page_fragment_response(&res, &page, "demo")
+        response_cache_public(&res, 30)
+    } else if request_is(&req, "GET", "/") || request_is(&req, "GET", "/about") {
+        page_render_response(&res, &req, &page, "demo", nav, "")
+    } else {
+        response_not_found(&res, "Not found")
+    }
+    response_write(client as usize, &res)
+}
+server_close(&server)

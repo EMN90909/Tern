@@ -98,8 +98,7 @@ content when motion is disabled.
 
 Use `page_transition_css(280, "slide")` in the page shell for JavaScript-free
 cross-document transitions on supporting browsers. The ordinary anchor remains
-the fallback. With the optional reactive client enabled, Tern can fetch and
-reconcile same-origin pages in place and wrap the update in View Transitions.
+the fallback. With the optional client enabled, Tern negotiates outlet-only HTML and keeps the surrounding layout alive. See [persistent navigation](docs/NAVIGATION.md).
 
 ## Package format
 

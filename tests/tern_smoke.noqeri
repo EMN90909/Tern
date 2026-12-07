@@ -45,7 +45,7 @@ function main(): int {
     if !client_library_noqeri_ui(&nativeUi) || textLength(client_library_tag(&nativeUi)) != 0 as usize { return 19 }
     let runtimePolicy: RuntimePolicy
     if !runtime_policy_default(&runtimePolicy) || !runtime_policy_valid(&runtimePolicy) || !runtime_policy_is_lean(&runtimePolicy) { return 20 }
-    if textLength(runtime_navigation_script(&runtimePolicy)) == 0 as usize { return 21 }
+    if textLength(runtime_navigation_script(&runtimePolicy)) != 0 as usize { return 21 }
     let bot: BotPolicy
     if !bot_policy_default(&bot) || !bot_policy_valid(&bot) { return 22 }
     if textLength(seo_website_json_ld("Tern", "Native web", "https://example.test/")) == 0 as usize { return 23 }

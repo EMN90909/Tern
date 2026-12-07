@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+import "../src/tern.noqeri"
+
+function main(): int {
+    let req: Request
+    let res: Response
+    let page: PageShell
+    let policy: RuntimePolicy
+    if !request_init(&req) || !page_shell_init(&page, "en", "Hello", "<p>world</p>") { return 1 }
+    req.method = "GET"
+    if page_fragment_requested(&req) { return 2 }
+    req.accept = "text/vnd.tern.fragment+html"
+    if !page_fragment_requested(&req) { return 3 }
+    if !page_render_response(&res, &req, &page, "demo", "<header>shell</header>", "") { return 4 }
+    if !textEquals(res.body, "<title>Hello</title><main data-tern-outlet data-tern-layout=\"demo\"><p>world</p></main>") { return 5 }
+    if !textEquals(res.cacheControl, "private, no-store") { return 6 }
+    if !textEquals(res.contentType, "text/vnd.tern.fragment+html; charset=utf-8") { return 7 }
+    req.method = "POST"
+    if page_fragment_requested(&req) { return 8 }
+    if !page_render_response(&res, &req, &page, "demo", "<header>shell</header>", "") { return 9 }
+    if !textEquals(res.contentType, "text/html; charset=utf-8") { return 10 }
+    runtime_policy_default(&policy)
+    policy.clientNavigation = true
+    if textLength(runtime_navigation_script(&policy)) == 0 as usize { return 11 }
+    return 0
+}

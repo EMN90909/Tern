@@ -27,6 +27,7 @@ record Request {
     contentType: string
     authorization: string
     userAgent: string
+    accept: string
 }
 
 record Response {
@@ -166,6 +167,7 @@ export function request_init(out: *Request): bool {
     out.contentType = ""
     out.authorization = ""
     out.userAgent = ""
+    out.accept = ""
     return true
 }
 
@@ -178,6 +180,7 @@ export function request_from_client(client: usize, out: *Request): bool {
     out.contentType = httpServerRequestHeader(client, "content-type")
     out.authorization = httpServerRequestHeader(client, "authorization")
     out.userAgent = httpServerRequestHeader(client, "user-agent")
+    out.accept = httpServerRequestHeader(client, "accept")
     return textLength(out.method) > 0 as usize && textLength(out.path) > 0 as usize
 }
 
@@ -190,6 +193,7 @@ export function request_header(request: *Request, name: string): string {
     if textEquals(name, "content-type") { return request.contentType }
     if textEquals(name, "authorization") { return request.authorization }
     if textEquals(name, "user-agent") { return request.userAgent }
+    if textEquals(name, "accept") { return request.accept }
     return ""
 }
 
@@ -612,12 +616,16 @@ export function route_prefetch(path: string): string {
 }
 
 export function runtime_navigation_script(policy: *RuntimePolicy): string {
-    if !runtime_policy_valid(policy) || (!policy.prefetch && !policy.viewTransitions) { return "" }
-    let result: string = "<script>(function(){const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
-    if policy.prefetch { result = result + "document.addEventListener('pointerover',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.origin!==location.origin)return;if(a.dataset.ternPrefetched)return;a.dataset.ternPrefetched='1';const l=document.createElement('link');l.rel='prefetch';l.as='document';l.href=a.href;document.head.appendChild(l)},{passive:true});" }
-    if policy.viewTransitions && policy.clientNavigation { result = result + "async function tnNavigate(a,mode){const apply=async()=>{const r=await fetch(a.href,{headers:{Accept:'text/html'},credentials:'same-origin'});if(!r.ok)throw Error('navigation '+r.status);const t=await r.text();if(t.length>1048576)throw Error('navigation response too large');const d=new DOMParser().parseFromString(t,'text/html');if(!d.body)throw Error('invalid navigation document');document.body.replaceWith(d.body);document.title=d.title;history[mode==='push'?'pushState':'replaceState']({},'',a.href);};try{if(!reduce&&document.startViewTransition)await document.startViewTransition(apply).finished;else await apply();window.scrollTo(0,0)}catch(_){location.href=a.href}};document.addEventListener('click',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||a.hasAttribute('download')||a.target||a.origin!==location.origin||a.hash)return;e.preventDefault();tnNavigate(a,'push')});window.addEventListener('popstate',function(){tnNavigate({href:location.href},'replace')});" }
-    else if policy.viewTransitions { result = result + "document.addEventListener('click',function(e){const a=e.target.closest&&e.target.closest('a[href]');if(!a||reduce||!document.startViewTransition||a.origin!==location.origin||a.target)return;e.preventDefault();document.startViewTransition(function(){location.href=a.href})});" }
-    return result + "})();</script>"
+    if !runtime_policy_valid(policy) { return "" }
+    if !policy.clientNavigation {
+        if !policy.prefetch { return "" }
+        return "<script>(function(){document.addEventListener('pointerover',function(e){const a=e.target.closest&&e.target.closest('a[data-tern-prefetch]');if(!a||a.origin!==location.origin||a.dataset.ternPrefetched)return;a.dataset.ternPrefetched='1';const l=document.createElement('link');l.rel='prefetch';l.as='document';l.href=a.href;document.head.appendChild(l)},{passive:true});})();</script>"
+    }
+    let prefetch: string = "false"
+    let transitions: string = "false"
+    if policy.prefetch { prefetch = "true" }
+    if policy.viewTransitions { transitions = "true" }
+    return "<script>(function(prefetch,transitions,maxBytes){\n'use strict';\nif(window.ternRouter)return;\nconst media='text/vnd.tern.fragment+html',cache=new Map(),jobs=new Map();\nlet active=null,sequence=0,epoch=0;\nconst outlet=()=>document.querySelector('[data-tern-outlet]');\nconst emit=(name,detail)=>document.dispatchEvent(new CustomEvent('tern:'+name,{detail}));\nfunction clear(){epoch++;cache.clear();for(const job of jobs.values())job.abort();jobs.clear();if(active)active.abort();active=null;sequence++;const root=outlet();if(root)root.removeAttribute('aria-busy');}\nwindow.ternRouter={invalidate:clear};\nfunction target(a){\n if(!a||a.hasAttribute('download')||a.hasAttribute('data-tern-native')||a.target&&a.target!=='_self'||a.relList.contains('external'))return null;\n const u=new URL(a.href,location.href);\n if(u.origin!==location.origin||!/^https?:$/.test(u.protocol)||u.hash||u.href===location.href)return null;\n const f=new URL(a.dataset.ternFragmentUrl||u.href,location.href);\n if(f.origin!==location.origin||f.hash||!/^https?:$/.test(f.protocol))return null;\n return {url:u.href,fragment:f.href};\n}\nfunction key(t){return t.url+'\\n'+t.fragment}\nfunction lookup(t){const k=key(t),v=cache.get(k);if(!v)return null;if(v.expires<=Date.now()){cache.delete(k);return null}cache.delete(k);cache.set(k,v);return v;}\nasync function read(r,limit){\n const len=Number(r.headers.get('content-length'));if(len>limit)throw Error('fragment too large');\n if(!r.body||!r.body.getReader){const t=await r.text();if(new TextEncoder().encode(t).length>limit)throw Error('fragment too large');return t;}\n const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let n=0,s='';\n try{while(true){const x=await reader.read();if(x.done)break;n+=x.value.byteLength;if(n>limit)throw Error('fragment too large');s+=decoder.decode(x.value,{stream:true});}return s+decoder.decode();}\n catch(e){await reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}\n}\nasync function load(t,signal,limit){\n const cached=lookup(t);if(cached)return cached;\n const generation=epoch;\n const r=await fetch(t.fragment,{headers:{Accept:media},credentials:'same-origin',signal,redirect:'error',cache:'no-store'});\n if(!r.ok||r.headers.get('content-type')?.split(';')[0].trim()!==media)throw Error('not a Tern fragment');\n const html=await read(r,limit);\n const cc=r.headers.get('cache-control')||'',age=cc.match(/(?:^|,)\\s*max-age=(\\d+)(?:,|$)/i);\n const seconds=age?Math.min(60,Number(age[1])):0;\n const v={html,expires:Date.now()+seconds*1000};\n // Cache only explicitly public responses served from a dedicated fragment URL.\n if(generation===epoch&&!signal.aborted&&t.fragment!==t.url&&seconds>0&&/(?:^|,)\\s*public(?:,|$)/i.test(cc)&&!/\\b(?:private|no-store|no-cache)\\b/i.test(cc)&&html.length<=maxBytes){cache.set(key(t),v);while(cache.size>8)cache.delete(cache.keys().next().value);}\n return v;\n}\nfunction parse(v,root){\n const box=document.createElement('template');box.innerHTML=v.html;\n const nodes=box.content.children;\n if(nodes.length!==2||nodes[0].tagName!=='TITLE'||!nodes[1].matches('[data-tern-outlet]')||nodes[1].tagName!==root.tagName||nodes[1].dataset.ternLayout!==root.dataset.ternLayout||!root.dataset.ternLayout||nodes[1].querySelector('script,base,link,meta,[data-tern-outlet]'))throw Error('incompatible layout');\n return {title:nodes[0].textContent,content:nodes[1]};\n}\nfunction scrollState(){history.replaceState({...history.state,ternScroll:[scrollX,scrollY]},'');}\nasync function navigate(t,push,position){\n const root=outlet();if(!root){location.assign(t.url);return;}\n const id=++sequence;if(active)active.abort();const controller=new AbortController();active=controller;\n // Superseded speculative work must not compete with the active navigation.\n for(const job of jobs.values())job.abort();jobs.clear();\n if(push)scrollState();root.setAttribute('aria-busy','true');emit('pending',{url:t.url});\n try{\n const v=await load(t,controller.signal,Math.max(maxBytes,1048576));\n if(id!==sequence||controller.signal.aborted)return;\n const parsed=parse(v,root);\n const apply=()=>{if(id!==sequence||controller.signal.aborted)return;\n // Keep the outlet element itself and everything outside it alive.\n if(push)history.pushState({ternFragment:t.fragment,ternScroll:[0,0]},'',t.url);\n root.replaceChildren(...parsed.content.childNodes);\n document.title=parsed.title;\n if(push){root.setAttribute('tabindex','-1');root.focus({preventScroll:true});}\n window.scrollTo(...(position||[0,0]));\n emit('navigated',{url:t.url,outlet:root});\n };\n if(transitions&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&document.startViewTransition){const transition=document.startViewTransition(apply);await transition.updateCallbackDone;}else apply();\n }catch(e){if(id===sequence&&!controller.signal.aborted){if(push)location.assign(t.url);else location.reload();}}\n finally{if(id===sequence){root.removeAttribute('aria-busy');active=null;}}\n}\ndocument.addEventListener('click',e=>{if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||!outlet())return;const t=target(e.target.closest?.('a[href]'));if(!t)return;e.preventDefault();navigate(t,true);});\nwindow.addEventListener('popstate',e=>{if(!outlet()){location.reload();return;}const u=location.href;if(location.hash){location.reload();return;}const f=e.state?.ternFragment||u;if(new URL(f,u).origin!==location.origin){location.reload();return;}navigate({url:u,fragment:f},false,e.state?.ternScroll);});\ndocument.addEventListener('submit',e=>{if(e.target instanceof HTMLFormElement&&e.target.method.toLowerCase()!=='get')clear();},true);\ndocument.addEventListener('tern:invalidate',clear);\nwindow.addEventListener('pagehide',clear);\nif('scrollRestoration'in history)history.scrollRestoration='manual';\nlet scrollFrame=false;window.addEventListener('scroll',()=>{if(scrollFrame)return;scrollFrame=true;requestAnimationFrame(()=>{scrollFrame=false;if(!active)scrollState();});},{passive:true});\nfunction warm(e){\n if(!outlet()||active||navigator.connection?.saveData||/^(slow-)?2g$/.test(navigator.connection?.effectiveType||''))return;\n const t=target(e.target.closest?.('a[href]'));if(!t||t.fragment===t.url||lookup(t)||jobs.has(key(t))||jobs.size>=2)return;\n const k=key(t),c=new AbortController();jobs.set(k,c);\n load(t,c.signal,maxBytes).catch(()=>{}).finally(()=>{if(jobs.get(k)===c)jobs.delete(k);});\n}\nif(prefetch){document.addEventListener('pointerover',warm,{passive:true});document.addEventListener('focusin',warm);document.addEventListener('touchstart',warm,{passive:true});}\n})(" + prefetch + "," + transitions + "," + intToString(policy.maxPrefetchBytes as int) + ");</script>"
 }
 
 // CSS document transitions work with ordinary links and do not require a
@@ -757,4 +765,42 @@ export function page_shell_html_static(page: *PageShell): string {
 
 export function runtime_policy_is_lean(policy: *RuntimePolicy): bool {
     return policy != null && !policy.hydrate && !policy.clientNavigation && !policy.prefetch && !policy.viewTransitions
+}
+
+
+// The fragment and full document use the same trusted server-rendered content.
+// layout must be a stable application-owned identifier, not request input.
+// before/after, title and body are trusted HTML, as with PageShell.
+export function page_outlet_html(layout: string, body: string): string {
+    if textLength(layout) == 0 as usize { return "" }
+    return "<main data-tern-outlet data-tern-layout=\"" + layout + "\">" + body + "</main>"
+}
+
+export function page_layout_html(page: *PageShell, layout: string, before: string, after: string): string {
+    if page == null || textLength(layout) == 0 as usize { return "" }
+    return "<!doctype html><html lang=\"" + page.lang + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>" + page.title + "</title>" + page.head + page.styles + "</head><body>" + before + page_outlet_html(layout, page.body) + after + page.scripts + "</body></html>"
+}
+
+export function page_fragment_html(page: *PageShell, layout: string): string {
+    if page == null || textLength(layout) == 0 as usize { return "" }
+    return "<title>" + page.title + "</title>" + page_outlet_html(layout, page.body)
+}
+
+export function page_fragment_requested(request: *Request): bool {
+    return request != null && textEquals(request.method, "GET") && textEquals(request.accept, "text/vnd.tern.fragment+html")
+}
+
+// Default to no-store: the present HTTP ABI cannot emit Vary: Accept.
+export function page_fragment_response(out: *Response, page: *PageShell, layout: string): bool {
+    if out == null || page == null || textLength(layout) == 0 as usize { return false }
+    if !response_html(out, 200, page_fragment_html(page, layout)) { return false }
+    out.contentType = "text/vnd.tern.fragment+html; charset=utf-8"
+    return response_cache_private(out)
+}
+
+export function page_render_response(out: *Response, request: *Request, page: *PageShell, layout: string, before: string, after: string): bool {
+    if out == null || request == null || page == null || textLength(layout) == 0 as usize { return false }
+    if page_fragment_requested(request) { return page_fragment_response(out, page, layout) }
+    if !response_html(out, 200, page_layout_html(page, layout, before, after)) { return false }
+    return response_cache_private(out)
 }
