@@ -16,3 +16,7 @@ html { scroll-behavior: smooth; }
   html { scroll-behavior: auto; }
   .tern-reveal, .tern-stagger > * { animation: none !important; }
 }
+
+/* Optional persistent Noqeri-UI status element; no layout shift. */
+[data-tern-pending] { visibility: hidden; }
+html:has([data-tern-outlet][aria-busy="true"]) [data-tern-pending] { visibility: visible; }

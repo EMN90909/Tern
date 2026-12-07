@@ -27,11 +27,11 @@ class Handler(BaseHTTPRequestHandler):
         hits[path] = hits.get(path, 0) + 1
         page = path.rsplit("/", 1)[-1] or "home"
         fragment = path.startswith("/f/")
-        if page == "slow":
+        if page in ("slow", "prefetch"):
             time.sleep(.5)
         layout = "other" if page == "other" and fragment else "test"
         body = f'<title>{page}</title><main data-tern-outlet data-tern-layout="{layout}"><h1>{page}</h1></main>'
-        nav = '<header id="persistent"><input id="state">' + "".join(f'<a id="{p}" href="/{p}" data-tern-fragment-url="/f/{p}">{p}</a> ' for p in ("home", "about", "slow", "fast", "other", "private")) + '</header>'
+        nav = '<header id="persistent"><input id="state">' + "".join(f'<a id="{p}" href="/{p}" data-tern-fragment-url="/f/{p}">{p}</a> ' for p in ("home", "about", "slow", "fast", "other", "private", "prefetch")) + '</header>'
         if fragment:
             html = body
         else:
@@ -78,7 +78,12 @@ try:
         page.go_back()
         page.locator("h1").filter(has_text="about").wait_for()
         assert page.locator("#state").input_value() == "retained"
-        page.evaluate("window.ternRouter.invalidate()")
+        page.locator("#prefetch").hover()
+        page.wait_for_timeout(100)
+        page.evaluate("document.querySelector('#prefetch').click()")
+        page.wait_for_url("**/prefetch")
+        assert hits["/f/prefetch"] == 1
+        page.evaluate("window.ternRouter.invalidate(['/fast'])")
         before = hits.get("/f/fast", 0)
         page.evaluate("document.querySelector('#fast').click()")
         page.wait_for_url("**/fast")

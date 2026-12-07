@@ -832,3 +832,11 @@ export function page_public_document_response(out: *Response, page: *PageShell, 
     if !response_html(out, 200, page_layout_html(page, layout, before, after)) { return false }
     return response_cache_public(out, seconds)
 }
+
+
+// Optional WASM modules are served by the app, never loaded by default.
+// path is a trusted application asset URL.
+export function page_wasm_preload(path: string): string {
+    if !route_pattern_valid(path) { return "" }
+    return "<link rel=\"preload\" as=\"fetch\" type=\"application/wasm\" crossorigin=\"anonymous\" href=\"" + path + "\">"
+}

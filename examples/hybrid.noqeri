@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+import "../src/tern.noqeri"
+
+let config: ServerConfig
+server_config_default(&config)
+config.port = 8080 as u32
+let server: Server
+server_listen(&server, &config)
+let policy: RuntimePolicy
+runtime_policy_default(&policy)
+policy.clientNavigation = true
+policy.prefetch = true
+policy.viewTransitions = true
+let nav: string = "<header><nav><a href=\"/\" data-tern-native>Home</a> <a href=\"/about\" data-tern-native>About</a> <a href=\"/news\" data-tern-fragment-url=\"/_fragments/news\">News</a> <a href=\"/report\" data-tern-native>Report</a></nav><span data-tern-pending role=\"status\">Loading</span></header>"
+while server.open {
+    let client: isize = server_accept(&server)
+    if client < 0 as isize { break }
+    let req: Request
+    let res: Response
+    let page: PageShell
+    request_from_client(client as usize, &req)
+    page_shell_init(&page, "en", "Tern", "<h1>Hybrid renderer</h1>")
+    page.scripts = runtime_navigation_script(&policy)
+    page.styles = "<style>[data-tern-pending]{visibility:hidden}html:has([data-tern-outlet][aria-busy=true]) [data-tern-pending]{visibility:visible}</style>"
+    if request_is(&req, "GET", "/") {
+        page_public_document_response(&res, &page, "hybrid", nav, "", 30)
+    } else if request_is(&req, "GET", "/about") {
+        page.title = "About"
+        page.body = "<h1>Static about page</h1>"
+        page_public_document_response(&res, &page, "hybrid", nav, "", 30)
+    } else if request_is(&req, "GET", "/news") || request_is(&req, "GET", "/_fragments/news") {
+        page.title = "News"
+        page.body = "<h1>Revalidated news</h1>"
+        if request_is(&req, "GET", "/_fragments/news") {
+            page_public_fragment_response(&res, &page, "hybrid", 15)
+        } else {
+            page_public_document_response(&res, &page, "hybrid", nav, "", 15)
+        }
+    } else if request_is(&req, "GET", "/_render/report-shell") {
+        page.title = "Report"
+        response_html(&res, 200, page_stream_shell(&page, "hybrid", nav, "<h1>Report</h1>"))
+        response_cache_public(&res, 30)
+    } else if request_is(&req, "GET", "/_render/report-tail") {
+        page.body = "<p>Deferred report content.</p>"
+        response_html(&res, 200, page_stream_tail(&page, ""))
+        response_cache_public(&res, 30)
+    } else {
+        response_not_found(&res, "Not found")
+    }
+    response_write(client as usize, &res)
+}
+server_close(&server)

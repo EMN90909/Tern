@@ -50,7 +50,7 @@ static pthread_cond_t worker_done=PTHREAD_COND_INITIALIZER;
 static unsigned workers;
 static void release(Blob *b){free(b->data);memset(b,0,sizeof *b);}
 static bool valid_path(const char *p){
-    return p&&p[0]=='/'&&strlen(p)<PATHLEN&&!strstr(p,"..")&&!strstr(p,"//")&&
+    return p&&p[0]=='/'&&strlen(p)<PATHLEN&&!strstr(p,"..")&&!strstr(p,"//")&&!strstr(p,"/./")&&!(strlen(p)>=2&&!strcmp(p+strlen(p)-2,"/."))&&
         strspn(p,"/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")==strlen(p)&&
         (strlen(p)==1||p[strlen(p)-1]!='/');
 }
@@ -133,6 +133,7 @@ static void regenerate(Route *r,uint64_t gen){
     if(ok&&b.has_age&&b.age&&r->generation==gen){
         release(&r->value);r->value=b;memset(&b,0,sizeof b);r->written=tern_now_ms();
     }
+    if(!ok&&r->generation==gen){release(&r->value);r->written=0;}
     release(&b);r->refreshing=false;pthread_cond_broadcast(&r->changed);pthread_mutex_unlock(&r->lock);
 }
 static void *worker(void *arg){
@@ -148,15 +149,18 @@ static void background(Route *r){
     if(pthread_create(&t,NULL,worker,w)){free(w);--workers;r->refreshing=false;}else pthread_detach(t);
     pthread_mutex_unlock(&worker_lock);
 }
-static enum MHD_Result send_response(struct MHD_Connection *c,unsigned code,struct MHD_Response *response,const char *type,const char *tag){
+static enum MHD_Result send_cached_response(struct MHD_Connection *c,unsigned code,struct MHD_Response *response,const char *type,const char *tag,const char *cache){
     if(!response)return MHD_NO;
     if(MHD_add_response_header(response,"Content-Type",type)!=MHD_YES||
-       MHD_add_response_header(response,"Cache-Control","no-store")!=MHD_YES||
+       MHD_add_response_header(response,"Cache-Control",cache)!=MHD_YES||
        MHD_add_response_header(response,"X-Content-Type-Options","nosniff")!=MHD_YES||
        MHD_add_response_header(response,"X-Frame-Options","DENY")!=MHD_YES||
        MHD_add_response_header(response,"Referrer-Policy","no-referrer")!=MHD_YES||
        (tag&&MHD_add_response_header(response,"X-Tern-Cache",tag)!=MHD_YES)){MHD_destroy_response(response);return MHD_NO;}
     enum MHD_Result result=MHD_queue_response(c,code,response);MHD_destroy_response(response);return result;
+}
+static enum MHD_Result send_response(struct MHD_Connection *c,unsigned code,struct MHD_Response *response,const char *type,const char *tag){
+    return send_cached_response(c,code,response,type,tag,"no-store");
 }
 static enum MHD_Result text_response(struct MHD_Connection *c,unsigned code,const char *s){
     return send_response(c,code,MHD_create_response_from_buffer(strlen(s),(void*)s,MHD_RESPMEM_MUST_COPY),"text/plain; charset=utf-8",NULL);
@@ -170,8 +174,17 @@ static enum MHD_Result isr(struct MHD_Connection *c,Route *r){
     }
     if(status==2)background(r);
     struct MHD_Response *response=MHD_create_response_from_buffer(r->value.len,r->value.data,MHD_RESPMEM_MUST_COPY);
+    char cache[64]="no-store";
+    // Dedicated public fragment URLs may populate the browser route cache.
+    // Never extend the remaining upstream freshness or cache stale output.
+    if(r->fragment&&status==1){
+        uint64_t now=tern_now_ms(),ttl=(uint64_t)min(r->ttl,r->value.age)*1000;
+        uint64_t age=now>=r->written?now-r->written:ttl;
+        unsigned seconds=age<ttl?(unsigned)((ttl-age)/1000):0;
+        if(seconds)snprintf(cache,sizeof cache,"public, max-age=%u",min(seconds,10));
+    }
     pthread_mutex_unlock(&r->lock);
-    return send_response(c,200,response,r->fragment?FRAGMENT:HTML,status==1?"HIT":"STALE");
+    return send_cached_response(c,200,response,r->fragment?FRAGMENT:HTML,status==1?"HIT":"STALE",cache);
 }
 typedef struct {Route *r;Blob shell,tail;bool attempted;} Stream;
 static void stream_free(void *ctx){Stream *s=ctx;release(&s->shell);release(&s->tail);free(s);}
@@ -192,7 +205,8 @@ static enum MHD_Result stream(struct MHD_Connection *c,Route *r){
 }
 static Route *find(const char *path){for(size_t i=0;i<count;i++)if(!strcmp(routes[i].path,path))return &routes[i];return NULL;}
 static bool token_equal(const char *a,const char *b){
-    if(!a||!b)return false;size_t n=strlen(b);if(strlen(a)!=n)return false;
+    if(!a||!b)return false;
+    size_t n=strlen(b);if(strlen(a)!=n)return false;
     unsigned diff=0;for(size_t i=0;i<n;i++)diff|=(unsigned char)a[i]^(unsigned char)b[i];return diff==0;
 }
 static enum MHD_Result access_handler(void *cls,struct MHD_Connection *c,const char *url,const char *method,const char *version,const char *upload,size_t *upload_size,void **context){
@@ -223,7 +237,8 @@ static bool load_static(Route *r,const char *root){
     if(n<0||(size_t)n>=sizeof path)return false;
     FILE *f=fopen(path,"rb");if(!f)return false;char buf[16384];size_t got;bool ok=true;
     while((got=fread(buf,1,sizeof buf,f))>0){if(write_body(buf,1,got,&r->value)!=got){ok=false;break;}}
-    if(ferror(f))ok=false;fclose(f);return ok&&r->value.len>0;
+    if(ferror(f))ok=false;
+    fclose(f);return ok&&r->value.len>0;
 }
 static bool manifest(const char *file,const char *root){
     FILE *f=fopen(file,"r");if(!f)return false;char line[2048];bool ok=true;
@@ -243,7 +258,8 @@ static bool manifest(const char *file,const char *root){
         pthread_mutex_init(&r->lock,NULL);pthread_cond_init(&r->changed,NULL);++count;
         if(r->mode==SSG&&!load_static(r,root)){ok=false;break;}
     }
-    if(ferror(f))ok=false;fclose(f);return ok&&count>0;
+    if(ferror(f))ok=false;
+    fclose(f);return ok&&count>0;
 }
 static void stop(int sig){(void)sig;stopped=1;}
 int main(int argc,char **argv){

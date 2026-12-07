@@ -1,0 +1,13 @@
+# Native build metadata. Not yet a Nodules resolver input.
+schema = 1
+zig = "0.14.1"
+platform = "linux"
+linkage = "system"
+[[library]]
+name = "libmicrohttpd"
+pkg_config = "libmicrohttpd"
+license = "LGPL-2.1-or-later (verify installed distribution)"
+[[library]]
+name = "libcurl"
+pkg_config = "libcurl"
+license = "curl"

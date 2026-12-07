@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-const c = @cImport({ @cInclude("time.h"); });
+const c = @cImport({ @cDefine("_POSIX_C_SOURCE", "200809L"); @cInclude("time.h"); });
 export fn tern_now_ms() u64 {
     var ts: c.struct_timespec = undefined;
     if (c.clock_gettime(c.CLOCK_MONOTONIC, &ts) != 0) return 0;

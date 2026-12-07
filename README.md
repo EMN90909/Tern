@@ -5,8 +5,9 @@ Development package version: 0.3.0.
 
 Tern is Noqeri's native web application layer, inspired by Axum's explicit
 router and request/response model. It is designed for the native toolchain:
-Noqeri source in, one native executable out, with no Node.js, npm or browser
-JavaScript required for the server-rendered path.
+Noqeri application source, with no mandatory Node.js, npm or browser
+JavaScript for ordinary SSR. The optional hybrid renderer is a separate native
+listener while the Noqeri SDK's transport and C ABI mature.
 
 ## Current API
 
@@ -99,6 +100,14 @@ content when motion is disabled.
 Use `page_transition_css(280, "slide")` in the page shell for JavaScript-free
 cross-document transitions on supporting browsers. The ordinary anchor remains
 the fallback. With the optional client enabled, Tern negotiates outlet-only HTML and keeps the surrounding layout alive. See [persistent navigation](docs/NAVIGATION.md).
+
+## Hybrid rendering
+
+The optional public rendering gateway uses Zig for monotonic cache policy,
+libmicrohttpd for HTTP framing and libcurl for origin requests. It supports
+manifest-selected SSR, build-time SSG, bounded single-flight ISR, dedicated
+partial HTML and split streaming SSR. See [hybrid rendering](docs/HYBRID.md)
+for deployment, limits and testing. Ordinary Noqeri SSR remains independent.
 
 ## Package format
 

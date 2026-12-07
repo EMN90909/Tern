@@ -28,6 +28,7 @@ jobs:
           "$SDK" check tests/tern_smoke.noqeri
           "$SDK" check tests/navigation_smoke.noqeri
           "$SDK" check examples/navigation.noqeri
+          "$SDK" check examples/hybrid.noqeri
       - name: Browser navigation regression
         run: |
           python -m pip install playwright
@@ -49,3 +50,5 @@ jobs:
         run: |
           native/build.sh
           python tests/native_rendering.py
+          native/build-wasm.sh
+          node tests/wasm.mjs
