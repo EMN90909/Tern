@@ -71,9 +71,7 @@ mark public rendering output; do not declare pages public merely to use ISR.
 The listener limits routes to 64, body size to 1 MiB per part, concurrent
 connections to 32, background workers to eight and origin requests to five
 seconds. Cache storage is in-process, not distributed or persistent.
-Client cancellation aborts fetch and suppresses stale DOM commits. Disconnect
-handling during a blocking origin call and cancellation of underlying Noqeri
-application work are not implemented. HTTP/2, TLS termination, compression,
+Client cancellation aborts fetch and suppresses stale DOM commits. Direct SSR and split-stream origin transfers check for a disconnected downstream socket through libcurl progress callbacks. Shared ISR refreshes deliberately continue for other users. Cancellation of underlying Noqeri application work is not implemented; reverse proxies must propagate disconnects. HTTP/2, TLS termination, compression,
 dynamic route parameters, automatic route discovery, and single-binary FFI
 linking are not part of this gateway.
 

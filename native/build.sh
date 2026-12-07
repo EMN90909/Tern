@@ -5,5 +5,5 @@ mkdir -p build/native
 ZIG="${ZIG:-zig}"
 CC="${CC:-cc}"
 "$ZIG" test native/policy.zig -lc -O ReleaseSafe
-"$ZIG" build-obj native/policy.zig -lc -O ReleaseSafe -fPIC -femit-bin=build/native/policy.o
-"$CC" -std=c11 -O2 -Wall -Wextra -pthread native/gateway.c build/native/policy.o $(pkg-config --cflags --libs libmicrohttpd libcurl) -o build/native/tern-native
+"$ZIG" build-lib native/policy.zig -static -lc -O ReleaseSafe -fPIC -fcompiler-rt -femit-bin=build/native/libtern-policy.a
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror -pthread native/gateway.c build/native/libtern-policy.a $(pkg-config --cflags --libs libmicrohttpd libcurl) -o build/native/tern-native

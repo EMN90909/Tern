@@ -52,3 +52,15 @@ jobs:
           python tests/native_rendering.py
           native/build-wasm.sh
           node tests/wasm.mjs
+
+      - name: Fetch Noqeri SDK for hybrid execution
+        run: |
+          curl -fsSL https://github.com/EMN90909/Noqeri/releases/download/v0.1.5.2-platform-preview.67/noqeri-sdk-v0.1.5.2-linux-x86_64.tar.gz -o /tmp/noqeri-sdk.tar.gz
+          mkdir -p /tmp/noqeri-sdk
+          tar -xzf /tmp/noqeri-sdk.tar.gz -C /tmp/noqeri-sdk
+      - name: Execute actual Noqeri hybrid origin
+        run: |
+          SDK=$(find /tmp/noqeri-sdk -type f -name noqeri -perm -111 | head -1)
+          test -n "$SDK"
+          "$SDK" build-exe examples/hybrid.noqeri build/hybrid --backend=c
+          python tests/hybrid_noqeri.py

@@ -2,6 +2,7 @@
  * Public-only rendering listener. MHD owns HTTP framing; curl owns origin
  * networking; Zig owns monotonic deadlines. No arbitrary proxying.
  */
+#define _GNU_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <microhttpd.h>
 #include <curl/curl.h>
@@ -17,6 +18,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <netinet/in.h>
+#include <poll.h>
 #define LIMIT (1024u*1024u)
 #define ROUTES 64
 #define WORKERS 8
@@ -104,7 +106,19 @@ static bool mime(const char *s,bool fragment){
     const char *want=fragment?"text/vnd.tern.fragment+html":"text/html";size_t n=strlen(want);
     return !strncasecmp(s,want,n)&&(s[n]==0||s[n]==';');
 }
-static bool fetch(const char *path,bool fragment,Blob *out){
+static int downstream_progress(void *ctx,curl_off_t total,curl_off_t now,curl_off_t utotal,curl_off_t unow){
+    (void)total;(void)now;(void)utotal;(void)unow;
+    int fd=*(int*)ctx;
+    if(fd<0)return 0;
+    struct pollfd p={.fd=fd,.events=POLLRDHUP};
+    int result=poll(&p,1,0);
+    return result>0&&(p.revents&(POLLRDHUP|POLLHUP|POLLERR|POLLNVAL))?1:0;
+}
+static int downstream_fd(struct MHD_Connection *c){
+    const union MHD_ConnectionInfo *i=MHD_get_connection_info(c,MHD_CONNECTION_INFO_CONNECTION_FD);
+    return i?(int)i->connect_fd:-1;
+}
+static bool fetch_with_client(const char *path,bool fragment,Blob *out,int fd){
     memset(out,0,sizeof *out);CURL *c=curl_easy_init();if(!c)return false;
     char url[sizeof origin+PATHLEN];snprintf(url,sizeof url,"%s%s",origin,path);
     struct curl_slist *h=curl_slist_append(NULL,fragment?"Accept: text/vnd.tern.fragment+html":"Accept: text/html");
@@ -115,11 +129,13 @@ static bool fetch(const char *path,bool fragment,Blob *out){
     curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,5000L);
     curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,write_body);curl_easy_setopt(c,CURLOPT_WRITEDATA,out);
     curl_easy_setopt(c,CURLOPT_HEADERFUNCTION,header);curl_easy_setopt(c,CURLOPT_HEADERDATA,out);
+    if(fd>=0){curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,downstream_progress);curl_easy_setopt(c,CURLOPT_XFERINFODATA,&fd);}
     CURLcode rc=curl_easy_perform(c);long status=0;curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);
     curl_slist_free_all(h);curl_easy_cleanup(c);
     if(rc!=CURLE_OK||status!=200||!out->public||out->forbidden||!mime(out->type,fragment)||!out->len){release(out);return false;}
     return true;
 }
+static bool fetch(const char *path,bool fragment,Blob *out){return fetch_with_client(path,fragment,out,-1);}
 static unsigned min(unsigned a,unsigned b){return a<b?a:b;}
 static int state(Route *r){
     if(!r->value.data)return 0;
@@ -186,20 +202,20 @@ static enum MHD_Result isr(struct MHD_Connection *c,Route *r){
     pthread_mutex_unlock(&r->lock);
     return send_cached_response(c,200,response,r->fragment?FRAGMENT:HTML,status==1?"HIT":"STALE",cache);
 }
-typedef struct {Route *r;Blob shell,tail;bool attempted;} Stream;
+typedef struct {Route *r;Blob shell,tail;bool attempted;int fd;} Stream;
 static void stream_free(void *ctx){Stream *s=ctx;release(&s->shell);release(&s->tail);free(s);}
 static ssize_t stream_read(void *ctx,uint64_t pos,char *buf,size_t max){
     Stream *s=ctx;const Blob *b=&s->shell;uint64_t off=pos;
     if(pos>=s->shell.len){
-        if(!s->attempted){s->attempted=true;if(!fetch(s->r->tail,false,&s->tail))return MHD_CONTENT_READER_END_WITH_ERROR;}
+        if(!s->attempted){s->attempted=true;if(!fetch_with_client(s->r->tail,false,&s->tail,s->fd))return MHD_CONTENT_READER_END_WITH_ERROR;}
         b=&s->tail;off=pos-s->shell.len;if(!b->data)return MHD_CONTENT_READER_END_WITH_ERROR;
     }
     if(off>=b->len)return MHD_CONTENT_READER_END_OF_STREAM;
     size_t n=b->len-(size_t)off;if(n>max)n=max;memcpy(buf,b->data+off,n);return (ssize_t)n;
 }
 static enum MHD_Result stream(struct MHD_Connection *c,Route *r){
-    Stream *s=calloc(1,sizeof *s);if(!s)return MHD_NO;s->r=r;
-    if(!fetch(r->source,false,&s->shell)){stream_free(s);return text_response(c,502,"shell unavailable");}
+    Stream *s=calloc(1,sizeof *s);if(!s)return MHD_NO;s->r=r;s->fd=downstream_fd(c);
+    if(!fetch_with_client(r->source,false,&s->shell,s->fd)){stream_free(s);return text_response(c,502,"shell unavailable");}
     struct MHD_Response *response=MHD_create_response_from_callback(MHD_SIZE_UNKNOWN,16384,stream_read,s,stream_free);
     if(!response){stream_free(s);return MHD_NO;}return send_response(c,200,response,HTML,NULL);
 }
@@ -228,7 +244,7 @@ static enum MHD_Result access_handler(void *cls,struct MHD_Connection *c,const c
     if(r->mode==ISR)return isr(c,r);
     if(r->mode==STREAM){if(!strcmp(method,"HEAD"))return text_response(c,405,"stream HEAD unsupported");return stream(c,r);}
     Blob b={0};Blob *v=&r->value;
-    if(r->mode==SSR){if(!fetch(r->source,r->fragment,&b))return text_response(c,502,"origin render unavailable");v=&b;}
+    if(r->mode==SSR){if(!fetch_with_client(r->source,r->fragment,&b,downstream_fd(c)))return text_response(c,502,"origin render unavailable");v=&b;}
     struct MHD_Response *response=MHD_create_response_from_buffer(v->len,v->data,MHD_RESPMEM_MUST_COPY);release(&b);
     return send_response(c,200,response,r->fragment?FRAGMENT:HTML,r->mode==SSG?"STATIC":"BYPASS");
 }
