@@ -27,7 +27,7 @@ record Request {
     contentType: string
     authorization: string
     userAgent: string
-    accept: string
+    fragmentRequested: bool
 }
 
 record Response {
@@ -167,7 +167,7 @@ export function request_init(out: *Request): bool {
     out.contentType = ""
     out.authorization = ""
     out.userAgent = ""
-    out.accept = ""
+    out.fragmentRequested = false
     return true
 }
 
@@ -177,10 +177,11 @@ export function request_from_client(client: usize, out: *Request): bool {
     out.method = httpServerRequestMethod(client)
     out.path = httpServerRequestPath(client)
     out.body = httpServerRequestBody(client)
+    // The portable runtime reuses its header scratch buffer; retain only the result.
+    out.fragmentRequested = textEquals(httpServerRequestHeader(client, "accept"), "text/vnd.tern.fragment+html")
     out.contentType = httpServerRequestHeader(client, "content-type")
     out.authorization = httpServerRequestHeader(client, "authorization")
     out.userAgent = httpServerRequestHeader(client, "user-agent")
-    out.accept = httpServerRequestHeader(client, "accept")
     return textLength(out.method) > 0 as usize && textLength(out.path) > 0 as usize
 }
 
@@ -193,7 +194,6 @@ export function request_header(request: *Request, name: string): string {
     if textEquals(name, "content-type") { return request.contentType }
     if textEquals(name, "authorization") { return request.authorization }
     if textEquals(name, "user-agent") { return request.userAgent }
-    if textEquals(name, "accept") { return request.accept }
     return ""
 }
 
@@ -787,7 +787,7 @@ export function page_fragment_html(page: *PageShell, layout: string): string {
 }
 
 export function page_fragment_requested(request: *Request): bool {
-    return request != null && textEquals(request.method, "GET") && textEquals(request.accept, "text/vnd.tern.fragment+html")
+    return request != null && textEquals(request.method, "GET") && request.fragmentRequested
 }
 
 // Default to no-store: the present HTTP ABI cannot emit Vary: Accept.

@@ -9,7 +9,7 @@ function main(): int {
     if !request_init(&req) || !page_shell_init(&page, "en", "Hello", "<p>world</p>") { return 1 }
     req.method = "GET"
     if page_fragment_requested(&req) { return 2 }
-    req.accept = "text/vnd.tern.fragment+html"
+    req.fragmentRequested = true
     if !page_fragment_requested(&req) { return 3 }
     if !page_render_response(&res, &req, &page, "demo", "<header>shell</header>", "") { return 4 }
     if !textEquals(res.body, "<title>Hello</title><main data-tern-outlet data-tern-layout=\"demo\"><p>world</p></main>") { return 5 }
