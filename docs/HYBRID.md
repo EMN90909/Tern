@@ -11,7 +11,10 @@ WASM luma example is independent of navigation and loaded only on demand.
 ## Build and run (Linux)
 
 Install Zig 0.14.1, a C compiler, pkg-config, libmicrohttpd-dev and
-libcurl4-openssl-dev. Run:
+libcurl4-openssl-dev. The published Noqeri v0.1.5.6 lacks the external
+intToString/textEquals portable ABI used by Tern; the execution gate builds
+Noqeri source commit df0287da85838345795f1b83e3d119de75199613 instead.
+Use that source compiler (or a qualified compatible later SDK). Run:
 
     native/build.sh
     noqeri build-exe examples/hybrid.noqeri build/hybrid --backend=c
@@ -77,8 +80,12 @@ linking are not part of this gateway.
 
 ## Noqeri-UI and browser assets
 
-Use the existing noqeri/components Nodule (Noqeri-UI 0.3.0) in application
-views; it owns design tokens, components and motion. Tern keeps the routing
+Noqeri-UI owns design tokens, components and motion. Its source uses the
+noqeri/ui native web loader with NOQERI_WEB_UI_PATH. Its README and Nodule
+manifest currently disagree on the version, so no dependency version is
+silently pinned here. A unified compiler component-to-Tern bridge is not
+qualified; render the component HTML/CSS using the existing Noqeri-UI
+pipeline and place it in the persistent layout or outlet. Tern keeps the routing
 outlet and shared layout independent of the component system. A persistent
 Noqeri-UI Loading component can be placed in a data-tern-pending wrapper;
 styles/tern-motion.css shows it while the outlet is aria-busy. Use native
@@ -91,7 +98,9 @@ application/wasm. page_wasm_preload is available for trusted asset URLs.
 native/dependencies.toml records the source-build requirements. libcurl and
 libmicrohttpd are system-linked; preserve their licenses and notices and
 review the actual distribution's license obligations. No third-party library
-binary is vendored. The existing Noqeri package remains a .ndl Nodule.
+binary is vendored. The existing Noqeri package remains a .ndl Nodule; CI packs it and verifies
+that Noqeri, Zig, C, CSS and native dependency metadata are included.
+Run extracted shell scripts with sh if archive modes are non-executable.
 Automatic cross-platform native dependency resolution, signed binary
 artifacts and publication to the registry are not implemented here. Do not
 describe this as a single-file distribution until its dependencies and
@@ -104,4 +113,8 @@ exercises SSR, SSG, background ISR, invalidation, public/credential isolation,
 fragment content types and streaming first-shell timing. It reports static
 p50/p95 and stream timing. tests/navigation_browser.py tests persistent
 layout identity, prefetch coalescing, cancellation and caching. CI runs on
-Linux. Performance targets are not claims until measured on qualified builds.
+Linux. Fixture CI run 47792932774 measured static p50 0.270 ms, p95 0.299 ms,
+ISR stale hit 0.809 ms, streamed first shell 0.765 ms and total response
+651.586 ms (the mock origin deferred 650 ms). Browser fixture measured
+23.092 ms cached navigation and 88 vs 8190 bytes. These are fixture-only
+measurements, not production or direct Zig-vs-Noqeri speedups.

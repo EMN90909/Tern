@@ -13,10 +13,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch Noqeri SDK
         run: |
-          # The Noqeri release is a preview-tagged SDK release, so the
-          # unversioned /releases/latest asset alias does not exist.
-          NOQERI_VERSION="v0.1.5.2-platform-preview.67"
-          NOQERI_ASSET="noqeri-sdk-v0.1.5.2-linux-x86_64.tar.gz"
+          NOQERI_VERSION="v0.1.5.6"
+          NOQERI_ASSET="noqeri-sdk-v0.1.5.6-linux-x86_64.tar.gz"
           curl -fsSL "https://github.com/EMN90909/Noqeri/releases/download/${NOQERI_VERSION}/${NOQERI_ASSET}" -o /tmp/noqeri-sdk.tar.gz
           mkdir -p /tmp/noqeri-sdk
           tar -xzf /tmp/noqeri-sdk.tar.gz -C /tmp/noqeri-sdk
@@ -29,6 +27,11 @@ jobs:
           "$SDK" check tests/navigation_smoke.noqeri
           "$SDK" check examples/navigation.noqeri
           "$SDK" check examples/hybrid.noqeri
+      - name: Pack and verify hybrid source Nodule
+        run: |
+          SDK=$(find /tmp/noqeri-sdk -type f -name noqeri -perm -111 | head -1)
+          "$SDK" pkg pack . target/tern-hybrid.ndl
+          python tests/nodule_contents.py target/tern-hybrid.ndl
       - name: Browser navigation regression
         run: |
           python -m pip install playwright
@@ -53,14 +56,17 @@ jobs:
           native/build-wasm.sh
           node tests/wasm.mjs
 
-      - name: Fetch Noqeri SDK for hybrid execution
+      - name: Fetch pinned Noqeri compiler source for native ABI qualification
+        uses: actions/checkout@v4
+        with:
+          repository: EMN90909/Noqeri
+          ref: df0287da85838345795f1b83e3d119de75199613
+          path: compiler-source
+      - name: Build source compiler with newer HTTP/string ABI
         run: |
-          curl -fsSL https://github.com/EMN90909/Noqeri/releases/download/v0.1.5.2-platform-preview.67/noqeri-sdk-v0.1.5.2-linux-x86_64.tar.gz -o /tmp/noqeri-sdk.tar.gz
-          mkdir -p /tmp/noqeri-sdk
-          tar -xzf /tmp/noqeri-sdk.tar.gz -C /tmp/noqeri-sdk
+          cmake -S compiler-source -B /tmp/noqeri-build -DCMAKE_BUILD_TYPE=Release -DNOQERI_GRAPHICS_PORTABLE_BUILD=ON -DBUILD_TESTING=OFF -DNOQERI_AI_OPENCL=OFF -DNOQERI_ENABLE_SDL2=OFF -DNOQERI_ENABLE_RDMA=OFF
+          cmake --build /tmp/noqeri-build --target noqeri -j2
       - name: Execute actual Noqeri hybrid origin
         run: |
-          SDK=$(find /tmp/noqeri-sdk -type f -name noqeri -perm -111 | head -1)
-          test -n "$SDK"
-          "$SDK" build-exe examples/hybrid.noqeri build/hybrid --backend=c
+          /tmp/noqeri-build/noqeri build-exe examples/hybrid.noqeri build/hybrid --backend=c
           python tests/hybrid_noqeri.py
