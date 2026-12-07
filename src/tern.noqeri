@@ -169,6 +169,16 @@ export function request_init(out: *Request): bool {
     return true
 }
 
+// The routing-only path skips body and header extraction. Use the full
+// request_from_client for middleware, authentication or body handlers.
+export function request_route_from_client(client: usize, out: *Request): bool {
+    if out == null { return false }
+    request_init(out)
+    out.method = httpServerRequestMethod(client)
+    out.path = httpServerRequestPath(client)
+    return textLength(out.method) > 0 as usize && textLength(out.path) > 0 as usize
+}
+
 export function request_from_client(client: usize, out: *Request): bool {
     if out == null { return false }
     request_init(out)
@@ -198,7 +208,7 @@ export function response_init(out: *Response): bool {
     out.status = 200
     out.contentType = "text/html; charset=utf-8"
     out.body = ""
-    out.cacheControl = "no-cache"
+    out.cacheControl = "private, no-store"
     out.location = ""
     return true
 }
@@ -313,6 +323,14 @@ export function router_find(router: *Router, method: string, path: string): isiz
         if textEquals(router.routes[i].method, method) && textEquals(router.routes[i].path, path) { return i as isize }
         i = i + 1 as usize
     }
+    return -1 as isize
+}
+
+// Explicit HEAD routes take precedence; otherwise reuse GET metadata.
+export function router_find_http(router: *Router, method: string, path: string): isize {
+    let found: isize = router_find(router, method, path)
+    if found >= 0 as isize { return found }
+    if textEquals(method, "HEAD") { return router_find(router, "GET", path) }
     return -1 as isize
 }
 
@@ -736,12 +754,12 @@ export function page_shell_html(page: *PageShell): string {
 // Fast-path response/page helpers. These deliberately emit no JavaScript and
 // are suitable for the first response and cacheable public pages.
 export function response_cache_public(out: *Response, maxAgeSeconds: int): bool {
-    if out == null || maxAgeSeconds < 0 || maxAgeSeconds > 31536000 { return false }
+    if out == null || out.status != 200 || maxAgeSeconds < 1 || maxAgeSeconds > 31536000 { return false }
     return response_set_cache(out, "public, max-age=" + intToString(maxAgeSeconds) + ", stale-while-revalidate=60")
 }
 
 export function response_cache_immutable(out: *Response, maxAgeSeconds: int): bool {
-    if out == null || maxAgeSeconds < 0 || maxAgeSeconds > 31536000 { return false }
+    if out == null || out.status != 200 || maxAgeSeconds < 1 || maxAgeSeconds > 31536000 { return false }
     return response_set_cache(out, "public, max-age=" + intToString(maxAgeSeconds) + ", immutable")
 }
 
@@ -757,4 +775,16 @@ export function page_shell_html_static(page: *PageShell): string {
 
 export function runtime_policy_is_lean(policy: *RuntimePolicy): bool {
     return policy != null && !policy.hydrate && !policy.clientNavigation && !policy.prefetch && !policy.viewTransitions
+}
+
+
+// Write an already constructed response; cacheable HTML should be rendered
+// once at startup rather than concatenating and allocating on every request.
+export function response_public_page(out: *Response, html: string): bool {
+    if !response_html(out, 200, html) { return false }
+    return response_set_cache(out, "public, max-age=60")
+}
+
+export function response_health(out: *Response): bool {
+    return response_json(out, 200, "{\"status\":\"ok\"}")
 }
