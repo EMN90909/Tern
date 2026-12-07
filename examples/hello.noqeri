@@ -19,11 +19,11 @@ while server.open {
     if client < 0 as isize { break }
     let request: Request
     let response: Response
-    request_from_client(client as usize, &request)
-    let route: isize = router_find(&router, request.method, request.path)
+    request_route_from_client(client as usize, &request)
+    let route: isize = router_find_http(&router, request.method, request.path)
     if route < 0 as isize {
         response_html(&response, 404, "<h1>Not found</h1>")
-    } else if request.path == "/health" {
+    } else if textEquals(request.path, "/health") {
         response_json(&response, 200, "{\"status\":\"ok\"}")
     } else {
         response_html(&response, 200, "<h1>Hello from Tern</h1><p>Native Noqeri HTTP.</p>")

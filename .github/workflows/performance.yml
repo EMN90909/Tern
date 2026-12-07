@@ -1,0 +1,48 @@
+name: Tern native web performance budgets
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  budgets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: EMN90909/Noqeri
+          ref: 8aa861a17894a5396bd1d8df4afa2bfab264f6d2
+          path: compiler
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build pinned Noqeri compiler and native Tern fixture
+        run: |
+          cmake -S compiler -B build-compiler -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build-compiler --target noqeri --parallel 2
+          ./build-compiler/noqeri check tests/tern_smoke.noqeri
+          ./build-compiler/noqeri build-exe examples/performance.noqeri build-compiler/tern-perf --backend=c -O3
+      - name: Install test-only browser tools
+        working-directory: compiler
+        run: |
+          npm install --no-save --no-package-lock playwright@1.51.1 lighthouse@12.6.0
+          npx playwright install --with-deps chromium
+      - name: Enforce native and browser performance budgets
+        run: |
+          ./build-compiler/tern-perf > build-compiler/tern.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          python3 compiler/tests/web_performance.py 18765 "$pid"
+          cd compiler
+          node tests/web_browser_performance.mjs http://127.0.0.1:18765 ../build-compiler/reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tern-web-performance
+          path: |
+            build-compiler/reports/
+            build-compiler/tern.log

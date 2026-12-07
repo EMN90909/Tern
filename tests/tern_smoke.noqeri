@@ -11,6 +11,10 @@ function main(): int {
     if router_add(&router, "GET", "/", "duplicate", 1) { return 3 }
     if router_find(&router, "GET", "/") != 0 as isize { return 4 }
     if router_find(&router, "POST", "/") != -1 as isize { return 5 }
+    if router_find_http(&router, "HEAD", "/") != 0 as isize { return 38 }
+    if router_add(&router, "HEAD", "/", "head", 2) {
+        if router_find_http(&router, "HEAD", "/") != 1 as isize { return 39 }
+    } else { return 40 }
 
     let policy: LayerPolicy
     if !layer_policy_default(&policy) || !layer_policy_is_safe(&policy) { return 6 }
@@ -31,6 +35,10 @@ function main(): int {
     if !api_endpoint_requires_auth(&api, true) || !api_endpoint_set_body_limit(&api, 65536 as usize) || !api_endpoint_valid(&api) { return 13 }
     let response: Response
     if !response_ok(&response, "ok") || !response_set_cache(&response, "public, max-age=60") || !response_set_location(&response, "/next") { return 34 }
+
+    if !response_health(&response) || !textEquals(response.cacheControl, "private, no-store") { return 41 }
+    if !response_public_page(&response, "<main>public</main>") || !textEquals(response.cacheControl, "public, max-age=60") { return 42 }
+    if !response_not_found(&response, "not found") || response_cache_public(&response, 60) { return 43 }
 
     let wsPolicy: WebSocketPolicy
     if !websocket_policy_default(&wsPolicy, "/ws") || !websocket_policy_valid(&wsPolicy) { return 14 }

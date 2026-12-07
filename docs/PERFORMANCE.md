@@ -1,1 +1,18 @@
-# Tern performance contract\n\nTern's default delivery path is server-first:\n\n- HTML is complete on the first response.\n- No JavaScript, hydration, prefetching or client navigation is emitted by default.\n- Browser navigation remains ordinary anchor navigation, preserving the back/forward cache.\n- Public pages can use stale-while-revalidate; fingerprinted assets can use immutable caching.\n- Private/authenticated responses must use private, no-store.\n\nThe framework does not hide a client runtime inside the package. Applications opt into\nruntime_navigation_script or third-party adapters only when the page needs them.\n\n## Lighthouse targets\n\nThe Orteyo qualification page should be measured in a clean browser profile with no extensions.\n\n| Metric | Current evidence | Target |\n|---|---:|---:|\n| Performance | 58 | 90+ |\n| First Contentful Paint | 1.4 s | <= 1.0 s |\n| Largest Contentful Paint | 1.5 s | <= 1.8 s |\n| Speed Index | 6.8 s | <= 2.5 s |\n| Cumulative Layout Shift | 0.78 | <= 0.1 |\n| Total Blocking Time | 70 ms | <= 200 ms |\n\nThe screenshot also reports render-blocking resources, legacy JavaScript, unused JavaScript/CSS, long main-thread tasks and CSP errors. Tern's default path avoids adding another runtime or render-blocking script, while the app must still remove its own third-party assets and invalid CSP.\n\n## Runtime boundary\n\nTern's source API is now lean-by-default, but full Tokio/Axum parity requires native Noqeri runtime support for an async executor, typed handler values, HTTP/2, TLS, connection pooling/keep-alive and callback-composed middleware. Tern must not claim those features are implemented until the compiler/runtime qualification passes.\n
+# Tern performance contract
+
+Tern is server-first. Complete HTML, native browser navigation and zero hydration or browser JavaScript are defaults. Render public static pages once and retain the Response; use response_public_page only for content independent of cookies, credentials and user data. Private responses default to private, no-store. Immutable caching is reserved for fingerprinted assets. Route-only requests skip header and body access; authenticated and body handlers must use request_from_client.
+
+| Metric | Qualification budget |
+|---|---|
+| Mobile Lighthouse performance | 90–100 |
+| Desktop Lighthouse performance | 95–100 |
+| LCP | <= 2500 ms |
+| CLS | <= 0.1 |
+| Interaction latency | <= 200 ms |
+| Warm trivial local API p95 | <10 ms |
+| Browser-cached navigation p95 | <100 ms |
+| Idle RSS of native reference executable | <20 MiB |
+
+The performance workflow builds the reference application from Noqeri compiler source, compiles it to a native executable and runs the same HTTP/browser harness as the compiler repository. Node is used only in CI for Lighthouse/Playwright, not in the shipped server or website. A passing run is required before claiming measured results. Lab Event Timing is a proxy; field INP requires real-user monitoring at p75. The benchmark is intentionally a trivial local workload, not a guarantee for external networks, application assets, databases or concurrent traffic. Provide image dimensions, reserve layout space, prioritize the LCP image and avoid third-party render-blocking assets.
+
+The native transport is still HTTP/1.1 with connection close, not a fully qualified Tokio-equivalent async runtime or HTTP/2/TLS stack. Public caching is opt-in, never use it for personalized HTML. Tern does not silently inject scripts.
