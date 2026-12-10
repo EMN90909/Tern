@@ -101,6 +101,10 @@ Use `page_transition_css(280, "slide")` in the page shell for JavaScript-free
 cross-document transitions on supporting browsers. The ordinary anchor remains
 the fallback. With the optional client enabled, Tern negotiates outlet-only HTML and keeps the surrounding layout alive. See [persistent navigation](docs/NAVIGATION.md).
 
+## Optional scroll scenes
+
+See [Lenis + GSAP scroll scenes](docs/SCROLL.md) for the self-hosted client runtime and its native-build asset staging. The default SSR remains script-free.
+
 ## Hybrid rendering
 
 The optional public rendering gateway uses Zig for monotonic cache policy,
