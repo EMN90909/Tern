@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: MIT
+module scurry.parser
+
+record HttpSlice {
+    start: usize
+    length: usize
+}
+
+record ParsedHeader {
+    name: HttpSlice
+    value: HttpSlice
+}
+
+record ParsedRequest {
+    valid: bool
+    keep_alive: bool
+    method: HttpSlice
+    path: HttpSlice
+    query: HttpSlice
+    version_minor: int
+    content_length: usize
+    has_content_length: bool
+    header_count: usize
+    headers: [ParsedHeader; 32]
+    body: HttpSlice
+    total_bytes: usize
+}
+
+// Swarm SWAR helper: locate first byte matching target in slice range [start..end).
+export function swarm_find_byte(buf: []u8, start: usize, end: usize, target: u8): isize {
+    let limit: usize = end
+    if limit > len(buf) { limit = len(buf) }
+    let i: usize = start
+    while i + 4 as usize <= limit {
+        if buf[i] == target { return i as isize }
+        if buf[i + 1 as usize] == target { return (i + 1 as usize) as isize }
+        if buf[i + 2 as usize] == target { return (i + 2 as usize) as isize }
+        if buf[i + 3 as usize] == target { return (i + 3 as usize) as isize }
+        i = i + 4 as usize
+    }
+    while i < limit {
+        if buf[i] == target { return i as isize }
+        i = i + 1 as usize
+    }
+    return -1 as isize
+}
+
+// Swarm fast scanner for HTTP header terminator `\r\n\r\n`.
+export function swarm_find_header_end(buf: []u8, limit: usize): isize {
+    let n: usize = limit
+    if n > len(buf) { n = len(buf) }
+    if n < 4 as usize { return -1 as isize }
+    let i: usize = 0 as usize
+    while i + 3 as usize < n {
+        if buf[i] == 13 as u8 && buf[i + 1 as usize] == 10 as u8 && buf[i + 2 as usize] == 13 as u8 && buf[i + 3 as usize] == 10 as u8 {
+            return (i + 4 as usize) as isize
+        }
+        i = i + 1 as usize
+    }
+    return -1 as isize
+}
+
+function hex_digit(c: u8): int {
+    if c >= 48 as u8 && c <= 57 as u8 { return (c - 48 as u8) as int }
+    if c >= 65 as u8 && c <= 70 as u8 { return (c - 65 as u8 + 10 as u8) as int }
+    if c >= 97 as u8 && c <= 102 as u8 { return (c - 97 as u8 + 10 as u8) as int }
+    return -1
+}
+
+// Zero-alloc percent-decoder (`%XX` and optional `+` -> space). Rejects embedded NULs.
+export function url_decode_into(src: []u8, start: usize, length: usize, dst: []u8, plus_as_space: bool): isize {
+    if start + length > len(src) { return -1 as isize }
+    let i: usize = 0 as usize
+    let o: usize = 0 as usize
+    let dcap: usize = len(dst)
+    while i < length {
+        if o >= dcap { return -1 as isize }
+        let b: u8 = src[start + i]
+        if b == 37 as u8 {
+            if i + 2 as usize >= length { return -1 as isize }
+            let hi: int = hex_digit(src[start + i + 1 as usize])
+            let lo: int = hex_digit(src[start + i + 2 as usize])
+            if hi < 0 || lo < 0 { return -1 as isize }
+            let dec: int = hi * 16 + lo
+            if dec == 0 { return -1 as isize }
+            dst[o] = dec as u8
+            o = o + 1 as usize
+            i = i + 3 as usize
+        } else if plus_as_space && b == 43 as u8 {
+            dst[o] = 32 as u8
+            o = o + 1 as usize
+            i = i + 1 as usize
+        } else {
+            dst[o] = b
+            o = o + 1 as usize
+            i = i + 1 as usize
+        }
+    }
+    return o as isize
+}
+
+function ascii_lower(c: u8): u8 {
+    if c >= 65 as u8 && c <= 90 as u8 { return (c + 32 as u8) as u8 }
+    return c
+}
+
+function slice_ieq_bytes(buf: []u8, s: *HttpSlice, lit: []u8): bool {
+    if s == null || s.length != len(lit) || s.start + s.length > len(buf) { return false }
+    let i: usize = 0 as usize
+    while i < s.length {
+        if ascii_lower(buf[s.start + i]) != ascii_lower(lit[i]) { return false }
+        i = i + 1 as usize
+    }
+    return true
+}
+
+function parse_uint_slice(buf: []u8, start: usize, length: usize, out: *usize): bool {
+    if length == 0 as usize || length > 16 as usize || start + length > len(buf) { return false }
+    let acc: usize = 0 as usize
+    let i: usize = 0 as usize
+    while i < length {
+        let c: u8 = buf[start + i]
+        if c < 48 as u8 || c > 57 as u8 { return false }
+        acc = acc * 10 as usize + (c - 48 as u8) as usize
+        i = i + 1 as usize
+    }
+    *out = acc
+    return true
+}
+
+// Zero-copy HTTP/1.x keep-alive parser operating directly over socket read buffer slices.
+export function parse_http_request(buf: []u8, available: usize, max_body_bytes: usize, out: *ParsedRequest): bool {
+    if out == null { return false }
+    out.valid = false
+    out.keep_alive = true
+    out.header_count = 0 as usize
+    out.content_length = 0 as usize
+    out.has_content_length = false
+    out.version_minor = 1
+    out.body.start = 0 as usize
+    out.body.length = 0 as usize
+    out.total_bytes = 0 as usize
+
+    let n: usize = available
+    if n > len(buf) { n = len(buf) }
+    let hdr_end_pos: isize = swarm_find_header_end(buf, n)
+    if hdr_end_pos < 0 as isize { return false }
+    let hdr_end: usize = hdr_end_pos as usize
+
+    let line_end_pos: isize = swarm_find_byte(buf, 0 as usize, hdr_end, 13 as u8)
+    if line_end_pos < 12 as isize { return false }
+    let line_end: usize = line_end_pos as usize
+    if line_end + 1 as usize >= hdr_end || buf[line_end + 1 as usize] != 10 as u8 { return false }
+
+    let sp1: isize = swarm_find_byte(buf, 0 as usize, line_end, 32 as u8)
+    if sp1 <= 0 as isize { return false }
+    let mlen: usize = sp1 as usize
+    out.method.start = 0 as usize
+    out.method.length = mlen
+
+    let target_start: usize = mlen + 1 as usize
+    let sp2: isize = swarm_find_byte(buf, target_start, line_end, 32 as u8)
+    if sp2 <= target_start as isize { return false }
+    let target_end: usize = sp2 as usize
+    if buf[target_start] != 47 as u8 { return false }
+
+    let qm: isize = swarm_find_byte(buf, target_start, target_end, 63 as u8)
+    out.path.start = target_start
+    if qm >= 0 as isize {
+        let qpos: usize = qm as usize
+        out.path.length = qpos - target_start
+        out.query.start = qpos + 1 as usize
+        out.query.length = target_end - (qpos + 1 as usize)
+    } else {
+        out.path.length = target_end - target_start
+        out.query.start = target_end
+        out.query.length = 0 as usize
+    }
+
+    // Validate "HTTP/1.x"
+    let vstart: usize = target_end + 1 as usize
+    if line_end - vstart != 8 as usize { return false }
+    if buf[vstart] != 72 as u8 || buf[vstart + 1 as usize] != 84 as u8 || buf[vstart + 2 as usize] != 84 as u8 || buf[vstart + 3 as usize] != 80 as u8 || buf[vstart + 4 as usize] != 47 as u8 || buf[vstart + 5 as usize] != 49 as u8 || buf[vstart + 6 as usize] != 46 as u8 {
+        return false
+    }
+    if buf[vstart + 7 as usize] == 48 as u8 {
+        out.version_minor = 0
+        out.keep_alive = false
+    } else if buf[vstart + 7 as usize] == 49 as u8 {
+        out.version_minor = 1
+        out.keep_alive = true
+    } else {
+        return false
+    }
+
+    let cl_lit: [u8; 14] = [99 as u8, 111 as u8, 110 as u8, 116 as u8, 101 as u8, 110 as u8, 116 as u8, 45 as u8, 108 as u8, 101 as u8, 110 as u8, 103 as u8, 116 as u8, 104 as u8]
+    let conn_lit: [u8; 10] = [99 as u8, 111 as u8, 110 as u8, 110 as u8, 101 as u8, 99 as u8, 116 as u8, 105 as u8, 111 as u8, 110 as u8]
+    let close_lit: [u8; 5] = [99 as u8, 108 as u8, 111 as u8, 115 as u8, 101 as u8]
+    let ka_lit: [u8; 10] = [107 as u8, 101 as u8, 101 as u8, 112 as u8, 45 as u8, 97 as u8, 108 as u8, 105 as u8, 118 as u8, 101 as u8]
+
+    let pos: usize = line_end + 2 as usize
+    while pos + 2 as usize < hdr_end {
+        let cr_pos: isize = swarm_find_byte(buf, pos, hdr_end, 13 as u8)
+        if cr_pos <= pos as isize { break }
+        let nl: usize = cr_pos as usize
+        if nl + 1 as usize >= hdr_end || buf[nl + 1 as usize] != 10 as u8 { return false }
+        let col_pos: isize = swarm_find_byte(buf, pos, nl, 58 as u8)
+        if col_pos <= pos as isize { return false }
+        let colon: usize = col_pos as usize
+        let vpos: usize = colon + 1 as usize
+        while vpos < nl && (buf[vpos] == 32 as u8 || buf[vpos] == 9 as u8) {
+            vpos = vpos + 1 as usize
+        }
+        if out.header_count < 32 as usize {
+            let idx: usize = out.header_count
+            out.headers[idx].name.start = pos
+            out.headers[idx].name.length = colon - pos
+            out.headers[idx].value.start = vpos
+            out.headers[idx].value.length = nl - vpos
+            out.header_count = out.header_count + 1 as usize
+
+            if slice_ieq_bytes(buf, &out.headers[idx].name, slice(&cl_lit[0 as usize], 14 as usize)) {
+                let parsed_cl: usize = 0 as usize
+                if !parse_uint_slice(buf, vpos, nl - vpos, &parsed_cl) { return false }
+                if parsed_cl > max_body_bytes { return false }
+                out.content_length = parsed_cl
+                out.has_content_length = true
+            } else if slice_ieq_bytes(buf, &out.headers[idx].name, slice(&conn_lit[0 as usize], 10 as usize)) {
+                if slice_ieq_bytes(buf, &out.headers[idx].value, slice(&close_lit[0 as usize], 5 as usize)) {
+                    out.keep_alive = false
+                } else if slice_ieq_bytes(buf, &out.headers[idx].value, slice(&ka_lit[0 as usize], 10 as usize)) {
+                    out.keep_alive = true
+                }
+            }
+        }
+        pos = nl + 2 as usize
+    }
+
+    let total: usize = hdr_end + out.content_length
+    if n < total { return false }
+    out.body.start = hdr_end
+    out.body.length = out.content_length
+    out.total_bytes = total
+    out.valid = true
+    return true
+}

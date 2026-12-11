@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+module scurry.native_bridge
+
+@abi("C") extern function scurry_nat_app_new(workers: u32, max_body_bytes: u32, header_timeout_ms: u32): usize
+@abi("C") extern function scurry_nat_route_add(app_handle: usize, method: string, pattern: string, route_id: u32, status: i32, content_type: string, static_body: string, fn_ptr: usize, user_data: usize): i32
+@abi("C") extern function scurry_nat_use_cors(app_handle: usize, allow_origin: string): i32
+@abi("C") extern function scurry_nat_use_rate_limit(app_handle: usize, window_ms: u64, max_requests: u32): i32
+@abi("C") extern function scurry_nat_use_static(app_handle: usize, mount_prefix: string, root_dir: string, enable_etag: i32, cache_control: string): i32
+@abi("C") extern function scurry_nat_use_json_guard(app_handle: usize, max_bytes: u32): i32
+@abi("C") extern function scurry_nat_use_request_id(app_handle: usize, enabled: i32): i32
+@abi("C") extern function scurry_nat_listen(app_handle: usize, host: string, port: u16): i32
+@abi("C") extern function scurry_nat_total_requests(app_handle: usize): u64
+@abi("C") extern function scurry_nat_stop(app_handle: usize): void
+@abi("C") extern function scurry_nat_app_free(app_handle: usize): void
+@abi("C") extern function scurry_zig_now_ms(): u64
+@abi("C") extern function scurry_zig_status_valid(code: i32): i32
+
+export function native_app_new(workers: u32, max_body_bytes: u32, header_timeout_ms: u32): usize {
+    return scurry_nat_app_new(workers, max_body_bytes, header_timeout_ms)
+}
+
+export function native_route(app: usize, method: string, pattern: string, route_id: u32, status: i32, content_type: string, body: string): bool {
+    return scurry_nat_route_add(app, method, pattern, route_id, status, content_type, body, 0 as usize, 0 as usize) != 0 as i32
+}
+
+export function native_use_cors(app: usize, origin: string): bool {
+    return scurry_nat_use_cors(app, origin) != 0 as i32
+}
+
+export function native_use_rate_limit(app: usize, window_ms: u64, max_req: u32): bool {
+    return scurry_nat_use_rate_limit(app, window_ms, max_req) != 0 as i32
+}
+
+export function native_use_static(app: usize, prefix: string, root: string, etag: bool, cache_ctl: string): bool {
+    let e: i32 = 0 as i32
+    if etag { e = 1 as i32 }
+    return scurry_nat_use_static(app, prefix, root, e, cache_ctl) != 0 as i32
+}
+
+export function native_use_json_guard(app: usize, max_bytes: u32): bool {
+    return scurry_nat_use_json_guard(app, max_bytes) != 0 as i32
+}
+
+export function native_use_request_id(app: usize, enabled: bool): bool {
+    let e: i32 = 0 as i32
+    if enabled { e = 1 as i32 }
+    return scurry_nat_use_request_id(app, e) != 0 as i32
+}
+
+export function native_listen(app: usize, host: string, port: u16): int {
+    return scurry_nat_listen(app, host, port) as int
+}
+
+export function native_total_requests(app: usize): u64 {
+    return scurry_nat_total_requests(app)
+}
+
+export function native_app_free(app: usize): void {
+    scurry_nat_app_free(app)
+}

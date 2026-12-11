@@ -113,6 +113,10 @@ manifest-selected SSR, build-time SSG, bounded single-flight ISR, dedicated
 partial HTML and split streaming SSR. See [hybrid rendering](docs/HYBRID.md)
 for deployment, limits and testing. Ordinary Noqeri SSR remains independent.
 
+## Scurry HTTP & middleware micro-framework (`scurry/`)
+
+`scurry/` sits alongside Tern as an MIT-licensed Express 5-ergonomic native HTTP/1.1 & middleware micro-framework compiled with Noqeri LLVM AOT (`-O3 --thinlto`, C11 portability fallback) + C11 epoll/keep-alive, Rust `#![no_std]` SWAR/security/rate-limiter, and Zig monotonic deadline interop. See [Scurry](scurry/README.md).
+
 ## Package format
 
 The package is a canonical `.ndl` Nodule described by `package.noqeri`,

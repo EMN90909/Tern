@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT
+module scurry.examples.spark_score
+
+// Pure scalar float kernel lifted by `noqeri compute-wgsl` to Spark f32 WGSL.
+// Scores an endpoint candidate from latency (ms), error rate, and queue depth.
+export function score_endpoint(latency_ms: float, error_rate: float, queue_depth: float): float {
+    let latency_cost: float = latency_ms * 0.45
+    let error_cost: float = error_rate * 120.0
+    let queue_cost: float = queue_depth * 0.85
+    return latency_cost + error_cost + queue_cost
+}

@@ -38,6 +38,41 @@ jobs:
           python -m playwright install --with-deps chromium
           python tests/navigation_browser.py
 
+  scurry-native:
+    name: Scurry + Spark + LLVM AOT HTTP Benchmarks
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Tern
+        uses: actions/checkout@v4
+        with:
+          path: Tern
+      - name: Checkout Noqeri
+        uses: actions/checkout@v4
+        with:
+          repository: EMN90909/Noqeri
+          path: Noqeri
+      - name: Install Clang, LLD, Ninja & Rust
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang lld gcc
+      - name: Build Noqeri compiler (Release)
+        run: |
+          cmake -S Noqeri -B Noqeri/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build Noqeri/build --target noqeri --parallel 4
+      - name: Check & run Scurry unit tests, Spark kernel & Live HTTP Benchmark
+        working-directory: Tern
+        run: |
+          set -euo pipefail
+          NQ="$GITHUB_WORKSPACE/Noqeri/build/noqeri"
+          "$NQ" check scurry/tests/scurry_test.noqeri
+          "$NQ" check scurry/examples/spark_score.noqeri
+          "$NQ" compute-wgsl scurry/examples/spark_score.noqeri score_endpoint 256 /tmp/spark_scurry.wgsl
+          rm -f /tmp/spark_scurry.wgsl
+          "$NQ" run scurry/tests/scurry_test.noqeri
+          mkdir -p build
+          "$NQ" build-exe scurry/tests/scurry_test.noqeri build/scurry_test --backend=llvm -O3 --thinlto
+          ./build/scurry_test
+          rm -rf build
+          NOQERI="$NQ" node scurry/tests/live_http_test.mjs
+
   native-rendering:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MIT
+module scurry.router
+
+import "./ctx.noqeri"
+
+export function seg_static(): int { return 0 }
+export function seg_param(): int { return 1 }
+export function seg_optional_param(): int { return 2 }
+export function seg_wildcard(): int { return 3 }
+
+record RouteSegment {
+    kind: int
+    text: string
+    name: string
+}
+
+record RouteMatch {
+    matched: bool
+    route_id: int
+    handler_id: int
+    status: int
+    mw_count: usize
+    mw_ids: [int; 16]
+    param_count: usize
+    param_keys: [string; 8]
+    param_vals: [string; 8]
+}
+
+record RouteLeaf {
+    active: bool
+    method: string
+    mount_prefix: string
+    pattern: string
+    seg_count: usize
+    segs: [RouteSegment; 12]
+    handler_id: int
+    default_status: int
+    mw_count: usize
+    mw_ids: [int; 16]
+}
+
+record Router {
+    prefix: string
+    global_mw_count: usize
+    global_mw_ids: [int; 16]
+    route_count: usize
+    routes: [RouteLeaf; 64]
+    mounted_count: usize
+}
+
+export function router_init(r: *Router, prefix: string): bool {
+    if r == null { return false }
+    r.prefix = prefix
+    r.global_mw_count = 0 as usize
+    r.route_count = 0 as usize
+    r.mounted_count = 0 as usize
+    let i: usize = 0 as usize
+    while i < 64 as usize {
+        r.routes[i].active = false
+        r.routes[i].mount_prefix = ""
+        r.routes[i].seg_count = 0 as usize
+        r.routes[i].mw_count = 0 as usize
+        i = i + 1 as usize
+    }
+    return true
+}
+
+export function router_use(r: *Router, mw_id: int): bool {
+    if r == null || r.global_mw_count >= 16 as usize { return false }
+    r.global_mw_ids[r.global_mw_count] = mw_id
+    r.global_mw_count = r.global_mw_count + 1 as usize
+    return true
+}
+
+export function router_add_route(r: *Router, method: string, pattern: string, handler_id: int): bool {
+    if r == null || r.route_count >= 64 as usize { return false }
+    let leaf: *RouteLeaf = &r.routes[r.route_count]
+    leaf.active = true
+    leaf.method = method
+    leaf.mount_prefix = ""
+    leaf.pattern = pattern
+    leaf.seg_count = 0 as usize
+    leaf.handler_id = handler_id
+    leaf.default_status = 200
+    // Pre-flatten global/router-level middleware right onto the compiled leaf slice.
+    leaf.mw_count = r.global_mw_count
+    let m: usize = 0 as usize
+    while m < r.global_mw_count {
+        leaf.mw_ids[m] = r.global_mw_ids[m]
+        m = m + 1 as usize
+    }
+    r.route_count = r.route_count + 1 as usize
+    return true
+}
+
+export function router_attach_route_mw(r: *Router, route_index: usize, mw_id: int): bool {
+    if r == null || route_index >= r.route_count { return false }
+    let leaf: *RouteLeaf = &r.routes[route_index]
+    if leaf.mw_count >= 16 as usize { return false }
+    leaf.mw_ids[leaf.mw_count] = mw_id
+    leaf.mw_count = leaf.mw_count + 1 as usize
+    return true
+}
+
+// Mount sub-router into parent router while pre-flattening both middleware chains cleanly with zero allocation.
+export function router_mount(parent: *Router, mount_prefix: string, child: *Router): bool {
+    if parent == null || child == null { return false }
+    let i: usize = 0 as usize
+    while i < child.route_count {
+        if parent.route_count >= 64 as usize { return false }
+        let src: *RouteLeaf = &child.routes[i]
+        let dst: *RouteLeaf = &parent.routes[parent.route_count]
+        dst.active = true
+        dst.method = src.method
+        if scurry_str_eq(mount_prefix, "/") || scurry_str_eq(mount_prefix, "") {
+            dst.mount_prefix = src.mount_prefix
+        } else {
+            dst.mount_prefix = mount_prefix
+        }
+        dst.pattern = src.pattern
+        dst.handler_id = src.handler_id
+        dst.default_status = src.default_status
+        dst.mw_count = 0 as usize
+        let gm: usize = 0 as usize
+        while gm < parent.global_mw_count && dst.mw_count < 16 as usize {
+            dst.mw_ids[dst.mw_count] = parent.global_mw_ids[gm]
+            dst.mw_count = dst.mw_count + 1 as usize
+            gm = gm + 1 as usize
+        }
+        let cm: usize = 0 as usize
+        while cm < src.mw_count && dst.mw_count < 16 as usize {
+            dst.mw_ids[dst.mw_count] = src.mw_ids[cm]
+            dst.mw_count = dst.mw_count + 1 as usize
+            cm = cm + 1 as usize
+        }
+        parent.route_count = parent.route_count + 1 as usize
+        i = i + 1 as usize
+    }
+    parent.mounted_count = parent.mounted_count + 1 as usize
+    return true
+}
+
+// Express route pattern matcher over byte slices: static segments, :param, {/:opt}, *wildcard.
+export function match_pattern_bytes(pattern: []u8, path: []u8, out_starts: []usize, out_lens: []usize, out_count: *usize): bool {
+    let plen: usize = len(pattern)
+    let slen: usize = len(path)
+    let pi: usize = 0 as usize
+    let si: usize = 0 as usize
+    let pcnt: usize = 0 as usize
+    let maxp: usize = len(out_starts)
+
+    while pi < plen {
+        if pi + 4 as usize <= plen && pattern[pi] == 123 as u8 && pattern[pi + 1 as usize] == 47 as u8 && pattern[pi + 2 as usize] == 58 as u8 {
+            let end: usize = pi + 3 as usize
+            while end < plen && pattern[end] != 125 as u8 { end = end + 1 as usize }
+            if end >= plen { return false }
+            if si < slen && path[si] == 47 as u8 {
+                si = si + 1 as usize
+                let vstart: usize = si
+                while si < slen && path[si] != 47 as u8 { si = si + 1 as usize }
+                if si == vstart { return false }
+                if pcnt < maxp {
+                    out_starts[pcnt] = vstart
+                    out_lens[pcnt] = si - vstart
+                    pcnt = pcnt + 1 as usize
+                }
+            }
+            pi = end + 1 as usize
+        } else if pattern[pi] == 42 as u8 {
+            if pcnt < maxp {
+                out_starts[pcnt] = si
+                out_lens[pcnt] = slen - si
+                pcnt = pcnt + 1 as usize
+            }
+            *out_count = pcnt
+            return true
+        } else if pattern[pi] == 58 as u8 {
+            while pi < plen && pattern[pi] != 47 as u8 { pi = pi + 1 as usize }
+            if si >= slen || path[si] == 47 as u8 { return false }
+            let vstart: usize = si
+            while si < slen && path[si] != 47 as u8 { si = si + 1 as usize }
+            if pcnt < maxp {
+                out_starts[pcnt] = vstart
+                out_lens[pcnt] = si - vstart
+                pcnt = pcnt + 1 as usize
+            }
+        } else {
+            if si >= slen || pattern[pi] != path[si] { return false }
+            pi = pi + 1 as usize
+            si = si + 1 as usize
+        }
+    }
+
+    if si == slen {
+        *out_count = pcnt
+        return true
+    }
+    if si + 1 as usize == slen && path[si] == 47 as u8 && !(plen == 1 as usize && pattern[0 as usize] == 47 as u8) {
+        *out_count = pcnt
+        return true
+    }
+    return false
+}
+
+export function router_match_exact(r: *Router, method: string, path: string, out: *RouteMatch): bool {
+    if r == null || out == null { return false }
+    out.matched = false
+    out.param_count = 0 as usize
+    out.mw_count = 0 as usize
+    let i: usize = 0 as usize
+    while i < r.route_count {
+        let leaf: *RouteLeaf = &r.routes[i]
+        let method_ok: bool = scurry_str_eq(leaf.method, "ALL") || scurry_str_eq(leaf.method, method)
+        if method_ok && scurry_str_eq(leaf.pattern, path) {
+            out.matched = true
+            out.route_id = i as int
+            out.handler_id = leaf.handler_id
+            out.status = leaf.default_status
+            out.mw_count = leaf.mw_count
+            let m: usize = 0 as usize
+            while m < leaf.mw_count {
+                out.mw_ids[m] = leaf.mw_ids[m]
+                m = m + 1 as usize
+            }
+            return true
+        }
+        i = i + 1 as usize
+    }
+    return false
+}

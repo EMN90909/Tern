@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: MIT
+module scurry.ctx
+
+export function scurry_str_eq(a: string, b: string): bool {
+    return a == b
+}
+
+record HttpError {
+    active: bool
+    status: int
+    code: int
+    message: string
+}
+
+record CtxParam {
+    key: string
+    value: string
+}
+
+record CtxHeader {
+    name: string
+    value: string
+}
+
+record CtxLocal {
+    key: string
+    int_val: i64
+    text_val: string
+    present: bool
+}
+
+record Response {
+    status: int
+    content_type: string
+    body: string
+    cache_control: string
+    location: string
+    etag: string
+    cors_origin: string
+    request_id: string
+    sent: bool
+    is_file: bool
+    file_path: string
+}
+
+record Next {
+    index: usize
+    count: usize
+    aborted: bool
+}
+
+// Linear per-request Context backed by an O(1)-reset Leash arena.
+record Ctx {
+    request_id: u64
+    method: string
+    path: string
+    query_string: string
+    body: string
+    content_type: string
+    accept: string
+    authorization: string
+    remote_ip_hash: u64
+    param_count: usize
+    params: [CtxParam; 8]
+    header_count: usize
+    headers: [CtxHeader; 16]
+    local_count: usize
+    locals: [CtxLocal; 8]
+    arena_cap: usize
+    arena_used: usize
+    arena_peak: usize
+    arena_resets: u64
+    cancelled: bool
+    deadline_ms: u64
+    err: HttpError
+    res: Response
+    next: Next
+}
+
+export function ctx_init(c: *Ctx, arena_cap: usize): bool {
+    if c == null || arena_cap == 0 as usize { return false }
+    c.request_id = 0 as u64
+    c.method = "GET"
+    c.path = "/"
+    c.query_string = ""
+    c.body = ""
+    c.content_type = ""
+    c.accept = "application/json"
+    c.authorization = ""
+    c.remote_ip_hash = 0 as u64
+    c.param_count = 0 as usize
+    c.header_count = 0 as usize
+    c.local_count = 0 as usize
+    c.arena_cap = arena_cap
+    c.arena_used = 0 as usize
+    c.arena_peak = 0 as usize
+    c.arena_resets = 0 as u64
+    c.cancelled = false
+    c.deadline_ms = 0 as u64
+    c.err.active = false
+    c.err.status = 500
+    c.err.code = 0
+    c.err.message = ""
+    c.res.status = 200
+    c.res.content_type = "application/json"
+    c.res.body = ""
+    c.res.cache_control = "no-store"
+    c.res.location = ""
+    c.res.etag = ""
+    c.res.cors_origin = ""
+    c.res.request_id = ""
+    c.res.sent = false
+    c.res.is_file = false
+    c.res.file_path = ""
+    c.next.index = 0 as usize
+    c.next.count = 0 as usize
+    c.next.aborted = false
+    return true
+}
+
+// O(1) Leash arena reset at response completion: zero heap frees or GC pauses.
+export function ctx_reset(c: *Ctx): void {
+    if c == null { return }
+    c.param_count = 0 as usize
+    c.header_count = 0 as usize
+    c.local_count = 0 as usize
+    c.arena_used = 0 as usize
+    c.arena_resets = c.arena_resets + 1 as u64
+    c.cancelled = false
+    c.err.active = false
+    c.err.status = 500
+    c.err.code = 0
+    c.err.message = ""
+    c.res.status = 200
+    c.res.content_type = "application/json"
+    c.res.body = ""
+    c.res.cache_control = "no-store"
+    c.res.location = ""
+    c.res.etag = ""
+    c.res.sent = false
+    c.res.is_file = false
+    c.res.file_path = ""
+    c.next.index = 0 as usize
+    c.next.count = 0 as usize
+    c.next.aborted = false
+}
+
+export function ctx_arena_alloc(c: *Ctx, bytes: usize): isize {
+    if c == null || bytes == 0 as usize { return -1 as isize }
+    let aligned: usize = (bytes + 7 as usize) & (0 as usize - 8 as usize)
+    if c.arena_used > c.arena_cap || aligned > c.arena_cap - c.arena_used {
+        return -1 as isize
+    }
+    let off: usize = c.arena_used
+    c.arena_used = c.arena_used + aligned
+    if c.arena_used > c.arena_peak {
+        c.arena_peak = c.arena_used
+    }
+    return off as isize
+}
+
+export function ctx_status_valid(status: int): bool {
+    return status >= 100 && status <= 599
+}
+
+export function ctx_status(c: *Ctx, status: int): bool {
+    if c == null || !ctx_status_valid(status) {
+        if c != null {
+            ctx_fail(c, 500, -10, "invalid HTTP status code")
+        }
+        return false
+    }
+    c.res.status = status
+    return true
+}
+
+export function ctx_add_param(c: *Ctx, key: string, value: string): bool {
+    if c == null || c.param_count >= 8 as usize { return false }
+    c.params[c.param_count].key = key
+    c.params[c.param_count].value = value
+    c.param_count = c.param_count + 1 as usize
+    return true
+}
+
+export function ctx_param(c: *Ctx, key: string): string {
+    if c == null { return "" }
+    let i: usize = 0 as usize
+    while i < c.param_count {
+        if scurry_str_eq(c.params[i].key, key) {
+            return c.params[i].value
+        }
+        i = i + 1 as usize
+    }
+    return ""
+}
+
+export function ctx_add_header(c: *Ctx, name: string, value: string): bool {
+    if c == null || c.header_count >= 16 as usize { return false }
+    c.headers[c.header_count].name = name
+    c.headers[c.header_count].value = value
+    c.header_count = c.header_count + 1 as usize
+    return true
+}
+
+export function ctx_header(c: *Ctx, name: string): string {
+    if c == null { return "" }
+    let i: usize = 0 as usize
+    while i < c.header_count {
+        if scurry_str_eq(c.headers[i].name, name) {
+            return c.headers[i].value
+        }
+        i = i + 1 as usize
+    }
+    return ""
+}
+
+export function ctx_set_local_int(c: *Ctx, key: string, val: i64): bool {
+    if c == null || c.local_count >= 8 as usize { return false }
+    let i: usize = 0 as usize
+    while i < c.local_count {
+        if scurry_str_eq(c.locals[i].key, key) {
+            c.locals[i].int_val = val
+            c.locals[i].present = true
+            return true
+        }
+        i = i + 1 as usize
+    }
+    c.locals[c.local_count].key = key
+    c.locals[c.local_count].int_val = val
+    c.locals[c.local_count].text_val = ""
+    c.locals[c.local_count].present = true
+    c.local_count = c.local_count + 1 as usize
+    return true
+}
+
+export function ctx_local_int(c: *Ctx, key: string, fallback: i64): i64 {
+    if c == null { return fallback }
+    let i: usize = 0 as usize
+    while i < c.local_count {
+        if scurry_str_eq(c.locals[i].key, key) && c.locals[i].present {
+            return c.locals[i].int_val
+        }
+        i = i + 1 as usize
+    }
+    return fallback
+}
+
+export function ctx_fail(c: *Ctx, status: int, code: int, message: string): isize {
+    if c != null {
+        c.err.active = true
+        if ctx_status_valid(status) { c.err.status = status } else { c.err.status = 500 }
+        c.err.code = code
+        c.err.message = message
+        c.next.aborted = true
+    }
+    return -1 as isize
+}
+
+export function ctx_has_error(c: *Ctx): bool {
+    return c != null && c.err.active
+}
+
+export function ctx_json(c: *Ctx, status: int, body: string): bool {
+    if !ctx_status(c, status) { return false }
+    c.res.content_type = "application/json"
+    c.res.body = body
+    c.res.sent = true
+    return true
+}
+
+export function ctx_nqon(c: *Ctx, status: int, body: string): bool {
+    if !ctx_status(c, status) { return false }
+    c.res.content_type = "application/nqon"
+    c.res.body = body
+    c.res.sent = true
+    return true
+}
+
+export function ctx_nqonl(c: *Ctx, status: int, body: string): bool {
+    if !ctx_status(c, status) { return false }
+    c.res.content_type = "application/nqonl"
+    c.res.body = body
+    c.res.sent = true
+    return true
+}
+
+export function ctx_nqsv(c: *Ctx, status: int, body: string): bool {
+    if !ctx_status(c, status) { return false }
+    c.res.content_type = "text/nqsv"
+    c.res.body = body
+    c.res.sent = true
+    return true
+}
+
+export function ctx_html(c: *Ctx, status: int, body: string): bool {
+    if !ctx_status(c, status) { return false }
+    c.res.content_type = "text/html; charset=utf-8"
+    c.res.body = body
+    c.res.sent = true
+    return true
+}
+
+export function ctx_text(c: *Ctx, status: int, body: string): bool {
+    if !ctx_status(c, status) { return false }
+    c.res.content_type = "text/plain; charset=utf-8"
+    c.res.body = body
+    c.res.sent = true
+    return true
+}
+
+export function ctx_file(c: *Ctx, status: int, path: string, content_type: string): bool {
+    if !ctx_status(c, status) || textLength(path) == 0 as usize { return false }
+    c.res.content_type = content_type
+    c.res.is_file = true
+    c.res.file_path = path
+    c.res.sent = true
+    return true
+}
+
+// Express + Noqeri format negotiation: returns NQON/NQONL/NQSV when requested via Accept, else JSON.
+export function ctx_send_negotiated(c: *Ctx, status: int, json_body: string, nqon_body: string): bool {
+    if c == null { return false }
+    if scurry_str_eq(c.accept, "application/nqon") {
+        return ctx_nqon(c, status, nqon_body)
+    }
+    if scurry_str_eq(c.accept, "application/nqonl") {
+        return ctx_nqonl(c, status, nqon_body)
+    }
+    if scurry_str_eq(c.accept, "text/nqsv") {
+        return ctx_nqsv(c, status, nqon_body)
+    }
+    return ctx_json(c, status, json_body)
+}
+
+export function ctx_next_advance(c: *Ctx): bool {
+    if c == null || c.next.aborted || c.err.active { return false }
+    if c.next.index >= c.next.count { return false }
+    c.next.index = c.next.index + 1 as usize
+    return true
+}

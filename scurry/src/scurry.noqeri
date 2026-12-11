@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+module scurry
+
+import "./ctx.noqeri"
+import "./parser.noqeri"
+import "./router.noqeri"
+import "./middleware.noqeri"
+import "./server.noqeri"
+
+record App {
+    router: Router
+    mw: MiddlewareConfig
+    server: RillServerState
+    error_handler_id: int
+    total_dispatched: u64
+    total_errors: u64
+}
+
+export function app_create(app: *App): bool {
+    if app == null { return false }
+    if !router_init(&app.router, "/") { return false }
+    if !middleware_config_default(&app.mw) { return false }
+    let cfg: ServerConfig
+    if !server_config_default(&cfg) { return false }
+    if !server_state_init(&app.server, &cfg) { return false }
+    app.error_handler_id = 1
+    app.total_dispatched = 0 as u64
+    app.total_errors = 0 as u64
+    return true
+}
+
+export function app_get(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "GET", pattern, handler_id)
+}
+
+export function app_post(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "POST", pattern, handler_id)
+}
+
+export function app_put(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "PUT", pattern, handler_id)
+}
+
+export function app_patch(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "PATCH", pattern, handler_id)
+}
+
+export function app_delete(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "DELETE", pattern, handler_id)
+}
+
+export function app_options(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "OPTIONS", pattern, handler_id)
+}
+
+export function app_head(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "HEAD", pattern, handler_id)
+}
+
+export function app_all(app: *App, pattern: string, handler_id: int): bool {
+    if app == null { return false }
+    return router_add_route(&app.router, "ALL", pattern, handler_id)
+}
+
+export function app_use(app: *App, mw_id: int): bool {
+    if app == null { return false }
+    return router_use(&app.router, mw_id)
+}
+
+export function app_use_router(app: *App, prefix: string, sub: *Router): bool {
+    if app == null { return false }
+    return router_mount(&app.router, prefix, sub)
+}
+
+export function app_on_error(app: *App, handler_id: int): bool {
+    if app == null { return false }
+    app.error_handler_id = handler_id
+    return true
+}
+
+export function app_default_error_response(app: *App, c: *Ctx): void {
+    if app == null || c == null { return }
+    app.total_errors = app.total_errors + 1 as u64
+    let st: int = 500
+    if ctx_status_valid(c.err.status) { st = c.err.status }
+    ctx_json(c, st, "{\"error\":\"request failed\"}")
+}
+
+// Dispatches one Ctx through compressed router -> pre-flattened middleware chain -> handler -> onError.
+// Returns matched handler_id (>0) or negative on miss/error.
+export function app_dispatch(app: *App, c: *Ctx, now_ms: u64): int {
+    if app == null || c == null { return -1 }
+    if app.server.cancelled {
+        ctx_fail(c, 503, 5030, "server shutting down")
+        app_default_error_response(app, c)
+        return -503
+    }
+    app.total_dispatched = app.total_dispatched + 1 as u64
+    let m: RouteMatch
+    if !router_match_exact(&app.router, c.method, c.path, &m) {
+        ctx_json(c, 404, "{\"error\":\"not found\"}")
+        return -404
+    }
+    c.next.index = 0 as usize
+    c.next.count = m.mw_count
+    c.next.aborted = false
+    let i: usize = 0 as usize
+    while i < m.mw_count {
+        if !run_middleware_step(m.mw_ids[i], &app.mw, c, now_ms) {
+            app_default_error_response(app, c)
+            return -1
+        }
+        if c.next.aborted || c.res.sent {
+            return 0
+        }
+        c.next.index = i + 1 as usize
+        i = i + 1 as usize
+    }
+    return m.handler_id
+}
+
+export function app_shutdown(app: *App): bool {
+    if app == null { return false }
+    return server_shutdown(&app.server)
+}

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT
+import "../src/native_bridge.noqeri"
+
+function main(): int {
+    let app: usize = native_app_new(1 as u32, 1048576 as u32, 5000 as u32)
+    if app == 0 as usize { return 1 }
+
+    native_use_cors(app, "*")
+    native_use_json_guard(app, 1048576 as u32)
+    native_use_request_id(app, false)
+
+    native_route(app, "GET", "/", 1 as u32, 200 as i32, "application/json", "{\"framework\":\"scurry\",\"runtime\":\"noqeri-llvm-aot\",\"ok\":true}")
+    native_route(app, "GET", "/health", 2 as u32, 200 as i32, "application/json", "{\"status\":\"healthy\"}")
+    native_route(app, "GET", "/users/:id", 3 as u32, 200 as i32, "application/json", "{\"user\":\"matched\"}")
+    native_route(app, "POST", "/api/echo", 4 as u32, 201 as i32, "application/json", "{\"created\":true}")
+
+    print("Scurry native server listening on 127.0.0.1:18080")
+    let rc: int = native_listen(app, "127.0.0.1", 18080 as u16)
+    native_app_free(app)
+    return rc
+}
+
+let _scurry_rc: int = main()

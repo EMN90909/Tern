@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MIT
+module scurry.middleware
+
+import "./ctx.noqeri"
+
+export function mw_id_json(): int { return 1 }
+export function mw_id_urlencoded(): int { return 2 }
+export function mw_id_raw(): int { return 3 }
+export function mw_id_text(): int { return 4 }
+export function mw_id_serve_static(): int { return 5 }
+export function mw_id_cors(): int { return 6 }
+export function mw_id_rate_limit(): int { return 7 }
+export function mw_id_logger(): int { return 8 }
+export function mw_id_request_id(): int { return 9 }
+
+record MiddlewareConfig {
+    json_limit: usize
+    urlencoded_limit: usize
+    raw_limit: usize
+    static_root: string
+    static_etag: bool
+    static_cache_control: string
+    cors_origins: string
+    cors_methods: string
+    cors_headers: string
+    rl_window_ms: u64
+    rl_max_requests: u32
+    rl_count: u32
+    rl_window_start_ms: u64
+    enable_logger: bool
+    enable_request_id: bool
+}
+
+export function middleware_config_default(cfg: *MiddlewareConfig): bool {
+    if cfg == null { return false }
+    cfg.json_limit = 1048576 as usize
+    cfg.urlencoded_limit = 1048576 as usize
+    cfg.raw_limit = 1048576 as usize
+    cfg.static_root = "public"
+    cfg.static_etag = true
+    cfg.static_cache_control = "public, max-age=300"
+    cfg.cors_origins = "*"
+    cfg.cors_methods = "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+    cfg.cors_headers = "Content-Type,Authorization,Accept"
+    cfg.rl_window_ms = 60000 as u64
+    cfg.rl_max_requests = 100 as u32
+    cfg.rl_count = 0 as u32
+    cfg.rl_window_start_ms = 0 as u64
+    cfg.enable_logger = true
+    cfg.enable_request_id = true
+    return true
+}
+
+export function mw_json(cfg: *MiddlewareConfig, limit_bytes: usize): int {
+    if cfg != null && limit_bytes > 0 as usize { cfg.json_limit = limit_bytes }
+    return mw_id_json()
+}
+
+export function mw_urlencoded(cfg: *MiddlewareConfig, limit_bytes: usize): int {
+    if cfg != null && limit_bytes > 0 as usize { cfg.urlencoded_limit = limit_bytes }
+    return mw_id_urlencoded()
+}
+
+export function mw_raw(cfg: *MiddlewareConfig, limit_bytes: usize): int {
+    if cfg != null && limit_bytes > 0 as usize { cfg.raw_limit = limit_bytes }
+    return mw_id_raw()
+}
+
+export function mw_text(cfg: *MiddlewareConfig, limit_bytes: usize): int {
+    if cfg != null && limit_bytes > 0 as usize { cfg.raw_limit = limit_bytes }
+    return mw_id_text()
+}
+
+export function mw_serve_static(cfg: *MiddlewareConfig, root: string, etag: bool, cache_control: string): int {
+    if cfg != null {
+        cfg.static_root = root
+        cfg.static_etag = etag
+        cfg.static_cache_control = cache_control
+    }
+    return mw_id_serve_static()
+}
+
+export function mw_cors(cfg: *MiddlewareConfig, origins: string, methods: string, headers: string): int {
+    if cfg != null {
+        cfg.cors_origins = origins
+        cfg.cors_methods = methods
+        cfg.cors_headers = headers
+    }
+    return mw_id_cors()
+}
+
+export function mw_rate_limit(cfg: *MiddlewareConfig, window_ms: u64, max_requests: u32): int {
+    if cfg != null {
+        cfg.rl_window_ms = window_ms
+        cfg.rl_max_requests = max_requests
+    }
+    return mw_id_rate_limit()
+}
+
+export function mw_logger(cfg: *MiddlewareConfig): int {
+    if cfg != null { cfg.enable_logger = true }
+    return mw_id_logger()
+}
+
+export function mw_request_id(cfg: *MiddlewareConfig): int {
+    if cfg != null { cfg.enable_request_id = true }
+    return mw_id_request_id()
+}
+
+// Canonical path traversal guard for serveStatic: blocks `..`, `%2e`, `\`, and NUL.
+export function static_path_is_safe(rel: []u8): bool {
+    let n: usize = len(rel)
+    if n == 0 as usize { return false }
+    let i: usize = 0 as usize
+    while i < n {
+        let c: u8 = rel[i]
+        if c == 0 as u8 || c == 92 as u8 { return false }
+        if c == 46 as u8 && i + 1 as usize < n && rel[i + 1 as usize] == 46 as u8 {
+            return false
+        }
+        if c == 37 as u8 && i + 2 as usize < n {
+            let b1: u8 = rel[i + 1 as usize]
+            let b2: u8 = rel[i + 2 as usize]
+            if (b1 == 50 as u8 && (b2 == 101 as u8 || b2 == 69 as u8)) {
+                return false
+            }
+        }
+        i = i + 1 as usize
+    }
+    return true
+}
+
+export function run_middleware_step(mw_id: int, cfg: *MiddlewareConfig, c: *Ctx, now_ms: u64): bool {
+    if cfg == null || c == null { return false }
+    if c.err.active || c.next.aborted { return false }
+
+    if mw_id == mw_id_json() {
+        if textLength(c.body) > cfg.json_limit {
+            ctx_fail(c, 413, 4130, "json payload exceeds configured ceiling")
+            return false
+        }
+        return true
+    }
+    if mw_id == mw_id_urlencoded() {
+        if textLength(c.body) > cfg.urlencoded_limit {
+            ctx_fail(c, 413, 4131, "urlencoded payload exceeds limit")
+            return false
+        }
+        return true
+    }
+    if mw_id == mw_id_raw() || mw_id == mw_id_text() {
+        if textLength(c.body) > cfg.raw_limit {
+            ctx_fail(c, 413, 4132, "body exceeds limit")
+            return false
+        }
+        return true
+    }
+    if mw_id == mw_id_cors() {
+        c.res.cors_origin = cfg.cors_origins
+        if scurry_str_eq(c.method, "OPTIONS") {
+            ctx_text(c, 204, "")
+            c.next.aborted = true
+        }
+        return true
+    }
+    if mw_id == mw_id_rate_limit() {
+        if cfg.rl_window_ms > 0 as u64 {
+            if now_ms >= cfg.rl_window_start_ms + cfg.rl_window_ms {
+                cfg.rl_window_start_ms = now_ms
+                cfg.rl_count = 0 as u32
+            }
+            if cfg.rl_count >= cfg.rl_max_requests {
+                ctx_fail(c, 429, 4290, "rate limit exceeded")
+                return false
+            }
+            cfg.rl_count = cfg.rl_count + 1 as u32
+        }
+        return true
+    }
+    if mw_id == mw_id_request_id() {
+        c.res.request_id = "scurry-req"
+        return true
+    }
+    if mw_id == mw_id_logger() || mw_id == mw_id_serve_static() {
+        return true
+    }
+    return true
+}

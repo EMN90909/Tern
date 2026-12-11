@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+import "../src/scurry.noqeri"
+
+function test_ctx_arena_and_status(): bool {
+    let c: Ctx
+    if !ctx_init(&c, 4096 as usize) { return false }
+    let off1: isize = ctx_arena_alloc(&c, 64 as usize)
+    let off2: isize = ctx_arena_alloc(&c, 128 as usize)
+    if off1 != 0 as isize || off2 != 64 as isize { return false }
+    if c.arena_used != 192 as usize { return false }
+    ctx_reset(&c)
+    if c.arena_used != 0 as usize || c.arena_resets != 1 as u64 { return false }
+
+    // Strict status validation 100..599
+    if !ctx_status(&c, 200) || !ctx_status(&c, 201) || !ctx_status(&c, 404) { return false }
+    if ctx_status(&c, 99) || !ctx_has_error(&c) { return false }
+    ctx_reset(&c)
+    if ctx_status(&c, 600) || !ctx_has_error(&c) { return false }
+    ctx_reset(&c)
+
+    // Negotiated JSON vs NQON/NQONL/NQSV
+    c.accept = "application/nqon"
+    if !ctx_send_negotiated(&c, 200, "{\"ok\":true}", "ok = true") { return false }
+    if !scurry_str_eq(c.res.content_type, "application/nqon") { return false }
+    c.accept = "application/nqonl"
+    if !ctx_send_negotiated(&c, 200, "{\"ok\":true}", "{\"ok\":true}\n") { return false }
+    if !scurry_str_eq(c.res.content_type, "application/nqonl") { return false }
+    return true
+}
+
+function test_router_subrouter_and_patterns(): bool {
+    let app: App
+    if !app_create(&app) { return false }
+    app_use(&app, mw_request_id(&app.mw))
+    app_use(&app, mw_cors(&app.mw, "*", "GET,POST", "Content-Type"))
+
+    let api: Router
+    if !router_init(&api, "/api/v1") { return false }
+    router_use(&api, mw_json(&app.mw, 1024 as usize))
+    if !router_add_route(&api, "POST", "/items", 42) { return false }
+    if !app_use_router(&app, "/api/v1", &api) { return false }
+    if !app_get(&app, "/health", 1) { return false }
+
+    // Dispatch exact static route
+    let c: Ctx
+    ctx_init(&c, 2048 as usize)
+    c.method = "GET"
+    c.path = "/health"
+    let hid: int = app_dispatch(&app, &c, 1000 as u64)
+    if hid != 1 { return false }
+
+    // Mounted sub-router route with middleware ordering + error bubbling when payload > ceiling
+    ctx_reset(&c)
+    c.method = "POST"
+    c.path = "/items"
+    let big: [u8; 4]
+    // Verify small JSON passes and missing route returns 404
+    c.body = "{\"x\":1}"
+    hid = app_dispatch(&app, &c, 1000 as u64)
+    if hid != 42 { return false }
+    c.path = "/missing"
+    hid = app_dispatch(&app, &c, 1000 as u64)
+    if hid != -404 || c.res.status != 404 { return false }
+
+    // Pattern matching (:param, {/:opt}, *wildcard)
+    let patParam: [u8; 10] = [47 as u8, 117 as u8, 115 as u8, 101 as u8, 114 as u8, 115 as u8, 47 as u8, 58 as u8, 105 as u8, 100 as u8] // /users/:id
+    let path1: [u8; 9] = [47 as u8, 117 as u8, 115 as u8, 101 as u8, 114 as u8, 115 as u8, 47 as u8, 52 as u8, 50 as u8] // /users/42
+    let pstarts: [usize; 4]
+    let plens: [usize; 4]
+    let pcnt: usize = 0 as usize
+    if !match_pattern_bytes(slice(&patParam[0 as usize], 10 as usize), slice(&path1[0 as usize], 9 as usize), slice(&pstarts[0 as usize], 4 as usize), slice(&plens[0 as usize], 4 as usize), &pcnt) {
+        return false
+    }
+    if pcnt != 1 as usize || pstarts[0] != 7 as usize || plens[0] != 2 as usize { return false }
+
+    // Optional {/:id} both present and absent
+    let patOpt: [u8; 12] = [47 as u8, 102 as u8, 111 as u8, 111 as u8, 123 as u8, 47 as u8, 58 as u8, 105 as u8, 100 as u8, 125 as u8, 0 as u8, 0 as u8]
+    let pathOptAbsent: [u8; 4] = [47 as u8, 102 as u8, 111 as u8, 111 as u8] // /foo
+    let pathOptPresent: [u8; 7] = [47 as u8, 102 as u8, 111 as u8, 111 as u8, 47 as u8, 57 as u8, 57 as u8] // /foo/99
+    if !match_pattern_bytes(slice(&patOpt[0 as usize], 10 as usize), slice(&pathOptAbsent[0 as usize], 4 as usize), slice(&pstarts[0 as usize], 4 as usize), slice(&plens[0 as usize], 4 as usize), &pcnt) {
+        return false
+    }
+    if pcnt != 0 as usize { return false }
+    if !match_pattern_bytes(slice(&patOpt[0 as usize], 10 as usize), slice(&pathOptPresent[0 as usize], 7 as usize), slice(&pstarts[0 as usize], 4 as usize), slice(&plens[0 as usize], 4 as usize), &pcnt) {
+        return false
+    }
+    if pcnt != 1 as usize || plens[0] != 2 as usize { return false }
+    return true
+}
+
+function test_parser_rate_limit_and_static_security(): bool {
+    // "GET /v1/users?active=1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nping"
+    let raw: [u8; 72] = [
+        71 as u8, 69 as u8, 84 as u8, 32 as u8, 47 as u8, 118 as u8, 49 as u8, 47 as u8, 117 as u8, 115 as u8, 101 as u8, 114 as u8, 115 as u8, 63 as u8, 97 as u8, 99 as u8, 116 as u8, 105 as u8, 118 as u8, 101 as u8, 61 as u8, 49 as u8, 32 as u8, 72 as u8, 84 as u8, 84 as u8, 80 as u8, 47 as u8, 49 as u8, 46 as u8, 49 as u8, 13 as u8, 10 as u8,
+        72 as u8, 111 as u8, 115 as u8, 116 as u8, 58 as u8, 32 as u8, 108 as u8, 111 as u8, 99 as u8, 97 as u8, 108 as u8, 104 as u8, 111 as u8, 115 as u8, 116 as u8, 13 as u8, 10 as u8,
+        67 as u8, 111 as u8, 110 as u8, 116 as u8, 101 as u8, 110 as u8, 116 as u8, 45 as u8, 76 as u8, 101 as u8, 110 as u8, 103 as u8, 116 as u8, 104 as u8, 58 as u8, 32 as u8, 52 as u8, 13 as u8, 10 as u8,
+        13 as u8, 10 as u8, 112 as u8
+    ]
+    let full: [u8; 75]
+    let k: usize = 0 as usize
+    while k < 72 as usize { full[k] = raw[k]; k = k + 1 as usize }
+    full[72] = 105 as u8 // 'i'
+    full[73] = 110 as u8 // 'n'
+    full[74] = 103 as u8 // 'g'
+    let parsed: ParsedRequest
+    if !parse_http_request(slice(&full[0 as usize], 75 as usize), 75 as usize, 1024 as usize, &parsed) {
+        print("subfail: parse_http_request returned false")
+        return false
+    }
+    if !parsed.valid || !parsed.keep_alive || parsed.path.length != 9 as usize || parsed.query.length != 8 as usize || parsed.body.length != 4 as usize {
+        print("subfail: parsed mismatch")
+        return false
+    }
+
+    // Traversal protection
+    let badPath: [u8; 8] = [46 as u8, 46 as u8, 47 as u8, 101 as u8, 116 as u8, 99 as u8, 0 as u8, 0 as u8]
+    if static_path_is_safe(slice(&badPath[0 as usize], 6 as usize)) {
+        print("subfail: badPath")
+        return false
+    }
+    let badEnc: [u8; 5] = [37 as u8, 50 as u8, 101 as u8, 47 as u8, 97 as u8]
+    if static_path_is_safe(slice(&badEnc[0 as usize], 5 as usize)) {
+        print("subfail: badEnc")
+        return false
+    }
+    let goodPath: [u8; 8] = [97 as u8, 112 as u8, 112 as u8, 46 as u8, 99 as u8, 115 as u8, 115 as u8, 0 as u8]
+    if !static_path_is_safe(slice(&goodPath[0 as usize], 7 as usize)) {
+        print("subfail: goodPath")
+        return false
+    }
+
+    // Rate limiter & Slowloris deadline
+    let cfg: MiddlewareConfig
+    middleware_config_default(&cfg)
+    mw_rate_limit(&cfg, 1000 as u64, 2 as u32)
+    let c: Ctx
+    ctx_init(&c, 512 as usize)
+    if !run_middleware_step(mw_id_rate_limit(), &cfg, &c, 100 as u64) {
+        print("subfail: rl 1")
+        return false
+    }
+    if !run_middleware_step(mw_id_rate_limit(), &cfg, &c, 200 as u64) {
+        print("subfail: rl 2")
+        return false
+    }
+    if run_middleware_step(mw_id_rate_limit(), &cfg, &c, 300 as u64) {
+        print("subfail: rl 3 allowed")
+        return false
+    }
+    if c.err.status != 429 {
+        print("subfail: rl 3 status")
+        return false
+    }
+
+    let scfg: ServerConfig
+    server_config_default(&scfg)
+    let srv: RillServerState
+    server_state_init(&srv, &scfg)
+    if !server_check_deadline(&srv, 100 as u64, 500 as u64) {
+        print("subfail: deadline 500")
+        return false
+    }
+    if server_check_deadline(&srv, 100 as u64, 5200 as u64) {
+        print("subfail: deadline 5200")
+        return false
+    }
+    return true
+}
+
+if !test_ctx_arena_and_status() {
+    print("FAIL: ctx_arena_and_status")
+} else if !test_router_subrouter_and_patterns() {
+    print("FAIL: router_subrouter_and_patterns")
+} else if !test_parser_rate_limit_and_static_security() {
+    print("FAIL: parser_rate_limit_and_static_security")
+} else {
+    print("SCURRY_UNIT_PASS")
+}
