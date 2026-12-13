@@ -89,8 +89,9 @@ static bool drive_origins(void){
     int pending=0;CURLMsg *message;
     while((message=curl_multi_info_read(multi,&pending))){
         if(message->msg!=CURLMSG_DONE)continue;
-        OriginJob *j=NULL;long code=0;
-        curl_easy_getinfo(message->easy_handle,CURLINFO_PRIVATE,&j);
+        char *private_data=NULL;long code=0;
+        curl_easy_getinfo(message->easy_handle,CURLINFO_PRIVATE,&private_data);
+        OriginJob *j=(OriginJob*)private_data;
         curl_easy_getinfo(message->easy_handle,CURLINFO_RESPONSE_CODE,&code);
         if(!j)continue;
         Route *r=j->route;AsyncRequest *q=j->request;JobKind kind=j->kind;
