@@ -83,7 +83,7 @@ isr html /cookie /cookie - 1 8
         assert subprocess.run(command+[str(bad),"--out",str(tmp/"bad")],capture_output=True).returncode != 0
         assert not (tmp/"bad").exists()
         subprocess.run(command+[str(manifest),"--out",str(tmp/"static")],check=True)
-        process = subprocess.Popen([str(ROOT/"build/native/tern-native"),str(edge),str(up),str(manifest),str(tmp/"static")],
+        process = subprocess.Popen([os.environ.get("TERN_NATIVE_BINARY",str(ROOT/"build/native/tern-native")),str(edge),str(up),str(manifest),str(tmp/"static")],
                                    env={**os.environ,"TERN_INVALIDATION_TOKEN":token})
         try:
             for _ in range(100):
@@ -98,6 +98,15 @@ isr html /cookie /cookie - 1 8
             assert hits["/static"] == 1
             assert request(edge,"/dynamic")[2] != request(edge,"/dynamic")[2]
             assert len(origin_connections["/dynamic"]) == 1, origin_connections["/dynamic"]
+            if os.environ.get("TERN_NATIVE_BINARY"):
+                # A slow origin must not stall independent static requests.
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                    slow=pool.submit(request,edge,"/stream")
+                    time.sleep(.08)
+                    start=time.monotonic()
+                    assert request(edge,"/static")[0]==200
+                    assert time.monotonic()-start<.4
+                    assert slow.result()[0]==200
             assert request(edge,"/private")[0] == 503
             assert request(edge,"/cookie")[0] == 503
             assert request(edge,"/news",headers={"Cookie":"a=b"})[0] == 403

@@ -88,6 +88,7 @@ jobs:
         run: |
           native/build.sh
           python tests/native_rendering.py
+          TERN_NATIVE_BINARY="$PWD/build/native/tern-native-rill" python tests/native_rendering.py
           native/build-wasm.sh
           node tests/wasm.mjs
 
