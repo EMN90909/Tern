@@ -105,3 +105,10 @@ jobs:
         run: |
           /tmp/noqeri-build/noqeri build-exe examples/hybrid.noqeri build/hybrid --backend=c
           python tests/hybrid_noqeri.py
+
+  edge-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate production HTTP/2 and HTTP/3 edge configuration
+        run: docker run --rm -e TERN_DOMAIN=localhost -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10.2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

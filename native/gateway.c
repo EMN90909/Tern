@@ -50,6 +50,29 @@ static volatile sig_atomic_t stopped;
 static pthread_mutex_t worker_lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t worker_done=PTHREAD_COND_INITIALIZER;
 static unsigned workers;
+// A bounded exclusive-lease pool retains libcurl's per-handle connection
+// cache. Reset request options before returning a handle (no stack pointers).
+#define ORIGIN_POOL 16
+static pthread_mutex_t origin_pool_lock=PTHREAD_MUTEX_INITIALIZER;
+static CURL *origin_idle[ORIGIN_POOL];
+static size_t origin_idle_count;
+static CURL *origin_acquire(void){
+    pthread_mutex_lock(&origin_pool_lock);
+    CURL *c=origin_idle_count?origin_idle[--origin_idle_count]:NULL;
+    pthread_mutex_unlock(&origin_pool_lock);
+    return c?c:curl_easy_init();
+}
+static void origin_release(CURL *c){
+    curl_easy_reset(c);
+    pthread_mutex_lock(&origin_pool_lock);
+    if(origin_idle_count<ORIGIN_POOL){origin_idle[origin_idle_count++]=c;c=NULL;}
+    pthread_mutex_unlock(&origin_pool_lock);
+    if(c)curl_easy_cleanup(c);
+}
+static void origin_destroy(void){
+    for(size_t i=0;i<origin_idle_count;i++)curl_easy_cleanup(origin_idle[i]);
+    origin_idle_count=0;
+}
 static void release(Blob *b){free(b->data);memset(b,0,sizeof *b);}
 static bool valid_path(const char *p){
     return p&&p[0]=='/'&&strlen(p)<PATHLEN&&!strstr(p,"..")&&!strstr(p,"//")&&!strstr(p,"/./")&&!(strlen(p)>=2&&!strcmp(p+strlen(p)-2,"/."))&&
@@ -119,19 +142,20 @@ static int downstream_fd(struct MHD_Connection *c){
     return i?(int)i->connect_fd:-1;
 }
 static bool fetch_with_client(const char *path,bool fragment,Blob *out,int fd){
-    memset(out,0,sizeof *out);CURL *c=curl_easy_init();if(!c)return false;
+    memset(out,0,sizeof *out);CURL *c=origin_acquire();if(!c)return false;
     char url[sizeof origin+PATHLEN];snprintf(url,sizeof url,"%s%s",origin,path);
     struct curl_slist *h=curl_slist_append(NULL,fragment?"Accept: text/vnd.tern.fragment+html":"Accept: text/html");
-    if(!h){curl_easy_cleanup(c);return false;}
+    if(!h){origin_release(c);return false;}
     curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_HTTPHEADER,h);
     curl_easy_setopt(c,CURLOPT_PROXY,"");curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);
+    curl_easy_setopt(c,CURLOPT_TCP_KEEPALIVE,1L);curl_easy_setopt(c,CURLOPT_MAXCONNECTS,2L);
     curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT_MS,1000L);
     curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,5000L);
     curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,write_body);curl_easy_setopt(c,CURLOPT_WRITEDATA,out);
     curl_easy_setopt(c,CURLOPT_HEADERFUNCTION,header);curl_easy_setopt(c,CURLOPT_HEADERDATA,out);
     if(fd>=0){curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,downstream_progress);curl_easy_setopt(c,CURLOPT_XFERINFODATA,&fd);}
     CURLcode rc=curl_easy_perform(c);long status=0;curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);
-    curl_slist_free_all(h);curl_easy_cleanup(c);
+    curl_easy_reset(c);curl_slist_free_all(h);origin_release(c);
     if(rc!=CURLE_OK||status!=200||!out->public||out->forbidden||!mime(out->type,fragment)||!out->len){release(out);return false;}
     return true;
 }
@@ -294,5 +318,5 @@ int main(int argc,char **argv){
     while(!stopped)sleep(1);
     MHD_stop_daemon(d);pthread_mutex_lock(&worker_lock);while(workers)pthread_cond_wait(&worker_done,&worker_lock);pthread_mutex_unlock(&worker_lock);
     for(size_t i=0;i<count;i++){release(&routes[i].value);pthread_mutex_destroy(&routes[i].lock);pthread_cond_destroy(&routes[i].changed);}
-    curl_global_cleanup();return 0;
+    origin_destroy();curl_global_cleanup();return 0;
 }
