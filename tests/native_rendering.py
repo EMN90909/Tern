@@ -15,14 +15,17 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 hits = {}
+origin_connections = {}
 lock = threading.Lock()
 token = "local-test-token-" + "x" * 32
 
 class Origin(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
     def do_GET(self):
         with lock:
             hits[self.path] = hits.get(self.path, 0) + 1
             seq = hits[self.path]
+            origin_connections.setdefault(self.path, set()).add(self.client_address[1])
         if self.path in ("/news", "/tail"):
             time.sleep(.65)
         kind = "text/vnd.tern.fragment+html" if self.path.startswith("/fragment") else "text/html"
@@ -94,6 +97,7 @@ isr html /cookie /cookie - 1 8
             assert request(edge,"/static")[2] == b"<p>/static:1</p>"
             assert hits["/static"] == 1
             assert request(edge,"/dynamic")[2] != request(edge,"/dynamic")[2]
+            assert len(origin_connections["/dynamic"]) == 1, origin_connections["/dynamic"]
             assert request(edge,"/private")[0] == 503
             assert request(edge,"/cookie")[0] == 503
             assert request(edge,"/news",headers={"Cookie":"a=b"})[0] == 403
