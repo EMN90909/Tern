@@ -15,14 +15,17 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 hits = {}
+origin_connections = {}
 lock = threading.Lock()
 token = "local-test-token-" + "x" * 32
 
 class Origin(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
     def do_GET(self):
         with lock:
             hits[self.path] = hits.get(self.path, 0) + 1
             seq = hits[self.path]
+            origin_connections.setdefault(self.path, set()).add(self.client_address[1])
         if self.path in ("/news", "/tail"):
             time.sleep(.65)
         kind = "text/vnd.tern.fragment+html" if self.path.startswith("/fragment") else "text/html"
@@ -80,7 +83,7 @@ isr html /cookie /cookie - 1 8
         assert subprocess.run(command+[str(bad),"--out",str(tmp/"bad")],capture_output=True).returncode != 0
         assert not (tmp/"bad").exists()
         subprocess.run(command+[str(manifest),"--out",str(tmp/"static")],check=True)
-        process = subprocess.Popen([str(ROOT/"build/native/tern-native"),str(edge),str(up),str(manifest),str(tmp/"static")],
+        process = subprocess.Popen([os.environ.get("TERN_NATIVE_BINARY",str(ROOT/"build/native/tern-native")),str(edge),str(up),str(manifest),str(tmp/"static")],
                                    env={**os.environ,"TERN_INVALIDATION_TOKEN":token})
         try:
             for _ in range(100):
@@ -94,6 +97,16 @@ isr html /cookie /cookie - 1 8
             assert request(edge,"/static")[2] == b"<p>/static:1</p>"
             assert hits["/static"] == 1
             assert request(edge,"/dynamic")[2] != request(edge,"/dynamic")[2]
+            assert len(origin_connections["/dynamic"]) == 1, origin_connections["/dynamic"]
+            if os.environ.get("TERN_NATIVE_BINARY"):
+                # A slow origin must not stall independent static requests.
+                with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                    slow=pool.submit(request,edge,"/stream")
+                    time.sleep(.08)
+                    start=time.monotonic()
+                    assert request(edge,"/static")[0]==200
+                    assert time.monotonic()-start<.4
+                    assert slow.result()[0]==200
             assert request(edge,"/private")[0] == 503
             assert request(edge,"/cookie")[0] == 503
             assert request(edge,"/news",headers={"Cookie":"a=b"})[0] == 403

@@ -1,0 +1,17 @@
+# HTTPS edge for the public-only Tern gateway. Set TERN_DOMAIN to a real
+# DNS name pointing at this host; expose TCP 80/443 and UDP 443.
+{
+    servers {
+        protocols h1 h2 h3
+    }
+}
+
+{$TERN_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:{$TERN_PORT:8080} {
+        transport http {
+            versions 1.1
+            keepalive 60s
+        }
+    }
+}
