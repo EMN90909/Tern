@@ -30,7 +30,7 @@ class Handler(BaseHTTPRequestHandler):
         if page in ("slow", "prefetch"):
             time.sleep(.5)
         layout = "other" if page == "other" and fragment else "test"
-        body = f'<title>{page}</title><main data-tern-outlet data-tern-layout="{layout}"><h1>{page}</h1></main>'
+        body = f'<title>{page}</title><main data-tern-outlet data-tern-layout="{layout}"><h1>{page}</h1><input data-tern-preserve=\"search\" value=\"\"></main>'
         nav = '<header id="persistent"><input id="state">' + "".join(f'<a id="{p}" href="/{p}" data-tern-fragment-url="/f/{p}">{p}</a> ' for p in ("home", "about", "slow", "fast", "other", "private", "prefetch")) + '</header>'
         if fragment:
             html = body
@@ -57,6 +57,8 @@ try:
         page = browser.new_page()
         page.goto(base + "/home")
         page.locator("#state").fill("retained")
+        page.locator("[data-tern-preserve]").fill("island state")
+        page.evaluate("window.originalIsland=document.querySelector(\"[data-tern-preserve]\")")
         page.evaluate("window.originalHeader=document.querySelector('header');window.originalOutlet=document.querySelector('main')")
         page.locator("#about").hover()
         page.wait_for_function("performance.getEntriesByType('resource').some(r=>r.name.endsWith('/f/about'))")
@@ -71,6 +73,15 @@ try:
         assert page.locator("#state").input_value() == "retained"
         assert page.evaluate("originalHeader===document.querySelector('header')&&originalOutlet===document.querySelector('main')")
         assert page.title() == "about"
+        assert page.locator("[data-tern-preserve]").input_value() == "island state"
+        assert page.evaluate("originalIsland===document.querySelector(\"[data-tern-preserve]\")")
+        # A new document has no JS cache; the public dedicated fragment is reusable by HTTP cache.
+        page.goto(base + "/home")
+        before = hits.get("/f/about", 0)
+        page.evaluate("document.querySelector(\"#about\").click()")
+        page.wait_for_url("**/about")
+        assert hits.get("/f/about", 0) == before
+        page.locator("#state").fill("retained")
         page.evaluate("document.querySelector('#slow').click();document.querySelector('#fast').click()")
         page.wait_for_url("**/fast")
         page.wait_for_timeout(650)
